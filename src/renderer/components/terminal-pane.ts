@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { initSession, notifyInterrupt, removeSession } from '../session-activity.js';
+import { initSession, notifyInterrupt, removeSession, getStatus, type SessionStatus } from '../session-activity.js';
 import { markFreshSession } from '../session-insights.js';
 import { removeSession as removeCostSession, type CostInfo } from '../session-cost.js';
 import { removeSession as removeContextSession, type ContextWindowInfo } from '../session-context.js';
@@ -76,6 +76,21 @@ export function createTerminalPane(
   const element = document.createElement('div');
   element.className = 'terminal-pane hidden';
   element.dataset.sessionId = sessionId;
+
+  // Header bar shown only in swarm mode (CSS-gated in styles/terminal.css).
+  // Identifies the session with an activity dot + name so users can tell tiles
+  // apart at a glance. The dot keeps `session-pane-header-dot` as a stable
+  // class so updateSessionPaneStatus can find it after the status class
+  // (`tab-status idle/working/...`) gets rewritten.
+  const header = document.createElement('div');
+  header.className = 'session-pane-header';
+  const headerDot = document.createElement('span');
+  headerDot.className = `session-pane-header-dot tab-status ${getStatus(sessionId)}`;
+  const headerName = document.createElement('span');
+  headerName.className = 'session-pane-header-name';
+  header.appendChild(headerDot);
+  header.appendChild(headerName);
+  element.appendChild(header);
 
   const xtermWrap = document.createElement('div');
   xtermWrap.className = 'xterm-wrap';
@@ -198,6 +213,22 @@ export function createTerminalPane(
 
 export function getTerminalInstance(sessionId: string): TerminalInstance | undefined {
   return instances.get(sessionId);
+}
+
+/** Update the swarm-mode pane header name (no-op outside swarm — header is CSS-hidden). */
+export function updateSessionPaneLabel(sessionId: string, name: string): void {
+  const instance = instances.get(sessionId);
+  if (!instance) return;
+  const nameEl = instance.element.querySelector('.session-pane-header-name');
+  if (nameEl) nameEl.textContent = name;
+}
+
+/** Update the swarm-mode pane header status dot. */
+export function updateSessionPaneStatus(sessionId: string, status: SessionStatus): void {
+  const instance = instances.get(sessionId);
+  if (!instance) return;
+  const dot = instance.element.querySelector('.session-pane-header-dot');
+  if (dot) dot.className = `session-pane-header-dot tab-status ${status}`;
 }
 
 export function getAllInstances(): Map<string, TerminalInstance> {
