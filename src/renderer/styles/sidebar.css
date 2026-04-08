@@ -17,7 +17,7 @@
   flex-shrink: 0;
 }
 
-#sidebar-resize-handle:hover,
+#sidebar-resize-handle.hovering,
 #sidebar-resize-handle.active {
   background: var(--accent);
 }

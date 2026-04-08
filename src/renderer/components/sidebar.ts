@@ -245,12 +245,40 @@ export function promptNewProject(): void {
   }
 }
 
+const RESIZE_HOVER_DELAY = 350;
+
 function initResizeHandle(): void {
   let dragging = false;
+  let hovering = false;
+  let hoverTimer: number | null = null;
+
+  const clearHoverTimer = () => {
+    if (hoverTimer !== null) {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+  };
+
+  resizeHandle.addEventListener('mouseenter', () => {
+    hovering = true;
+    if (dragging) return;
+    clearHoverTimer();
+    hoverTimer = window.setTimeout(() => {
+      hoverTimer = null;
+      if (hovering) resizeHandle.classList.add('hovering');
+    }, RESIZE_HOVER_DELAY);
+  });
+
+  resizeHandle.addEventListener('mouseleave', () => {
+    hovering = false;
+    clearHoverTimer();
+    if (!dragging) resizeHandle.classList.remove('hovering');
+  });
 
   resizeHandle.addEventListener('mousedown', (e) => {
     e.preventDefault();
     dragging = true;
+    clearHoverTimer();
     resizeHandle.classList.add('active');
     document.body.classList.add('sidebar-resizing');
     document.body.style.userSelect = 'none';
@@ -271,6 +299,8 @@ function initResizeHandle(): void {
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
     appState.setSidebarWidth(parseInt(sidebarEl.style.width, 10));
+    // Only keep the hover indicator if the cursor is still over the handle.
+    if (!hovering) resizeHandle.classList.remove('hovering');
   });
 }
 
