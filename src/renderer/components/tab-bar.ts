@@ -33,6 +33,20 @@ export function computeTopbarVisibility(
   };
 }
 
+/**
+ * Apply current `Preferences.topbarItems` visibility to the live topbar DOM.
+ * Toggles the `.hidden` class on each of the 7 hideable elements.
+ */
+function applyTopbarVisibility(): void {
+  const visibility = computeTopbarVisibility(appState.preferences.topbarItems);
+  for (const [elId, shouldShow] of Object.entries(visibility)) {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.classList.toggle('hidden', !shouldShow);
+    }
+  }
+}
+
 const tabListEl = document.getElementById('tab-list')!;
 const gitStatusEl = document.getElementById('git-status')!;
 const btnAddSession = document.getElementById('btn-add-session')!;
@@ -111,6 +125,10 @@ export function initTabBar(): void {
 
   document.addEventListener('click', hideTabContextMenu);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTabContextMenu(); });
+
+  // Apply topbar visibility on init and whenever prefs change.
+  applyTopbarVisibility();
+  appState.on('preferences-changed', applyTopbarVisibility);
 
   render();
 }
@@ -493,6 +511,12 @@ function render(): void {
 }
 
 function renderGitStatus(): void {
+  // Respect the Preferences → Topbar toggle. When the user has hidden
+  // git status, skip any DOM work so git-poll re-renders don't repopulate it.
+  if (appState.preferences.topbarItems?.gitStatus === false) {
+    gitStatusEl.innerHTML = '';
+    return;
+  }
   const project = appState.activeProject;
   if (!project) {
     gitStatusEl.innerHTML = '';
