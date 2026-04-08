@@ -113,6 +113,35 @@
   display: none;
 }
 
+/* Swarm-mode pane header (activity dot + session name).
+   Hidden by default; shown only inside #terminal-container.swarm-mode so
+   tabs and split modes are unaffected. The .tab-status dot styles come
+   from styles/tabs.css and are reused as-is. */
+.session-pane-header {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 8px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+#terminal-container.swarm-mode .session-pane-header {
+  display: flex;
+}
+
+.session-pane-header-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+}
+
 /* Session status bar */
 .session-status-bar {
   height: 20px;

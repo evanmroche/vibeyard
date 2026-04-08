@@ -60,6 +60,7 @@ vi.mock('../session-activity.js', () => ({
   initSession: vi.fn(),
   notifyInterrupt: vi.fn(),
   removeSession: vi.fn(),
+  getStatus: vi.fn(() => 'idle'),
 }));
 
 vi.mock('../session-insights.js', () => ({
@@ -424,5 +425,57 @@ describe('terminal interrupt key detection', () => {
 
     // Must NOT be false — the CLI tool needs the actual Escape byte to interrupt.
     expect(result).not.toBe(false);
+  });
+});
+
+describe('swarm pane header helpers', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+
+    vi.stubGlobal('document', new FakeDocument());
+    vi.stubGlobal('window', makeWindowStub());
+    vi.stubGlobal('navigator', { clipboard: { writeText: mockClipboardWrite } });
+  });
+
+  it('builds the swarm header with a name span and a status dot at creation', async () => {
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s1', '/project', null, false, '', 'claude');
+
+    const dot = instance.element.querySelector('.session-pane-header-dot') as FakeElement | null;
+    const nameEl = instance.element.querySelector('.session-pane-header-name') as FakeElement | null;
+    expect(dot).not.toBeNull();
+    expect(nameEl).not.toBeNull();
+    // Initial dot class includes both the stable identifier and the activity status from getStatus.
+    expect(dot!.className).toBe('session-pane-header-dot tab-status idle');
+  });
+
+  it('updateSessionPaneLabel writes the name into the header', async () => {
+    const { createTerminalPane, updateSessionPaneLabel } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s1', '/project', null, false, '', 'claude');
+
+    updateSessionPaneLabel('s1', 'my agent');
+
+    const nameEl = instance.element.querySelector('.session-pane-header-name') as FakeElement;
+    expect(nameEl.textContent).toBe('my agent');
+  });
+
+  it('updateSessionPaneStatus rewrites the dot class while preserving the stable identifier', async () => {
+    const { createTerminalPane, updateSessionPaneStatus } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s1', '/project', null, false, '', 'claude');
+
+    updateSessionPaneStatus('s1', 'working');
+
+    const dot = instance.element.querySelector('.session-pane-header-dot') as FakeElement;
+    // Stable class must remain so future querySelector calls still find the dot.
+    expect(dot.className).toBe('session-pane-header-dot tab-status working');
+  });
+
+  it('update helpers no-op for unknown session ids', async () => {
+    const { updateSessionPaneLabel, updateSessionPaneStatus } = await import('./terminal-pane.js');
+    // Should not throw — guards return early when the instance is missing.
+    expect(() => updateSessionPaneLabel('does-not-exist', 'x')).not.toThrow();
+    expect(() => updateSessionPaneStatus('does-not-exist', 'working')).not.toThrow();
   });
 });
