@@ -45,7 +45,15 @@ const defaultPreferences: Preferences = {
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
   windowUsageTokenBudget: null,
-  sidebarViews: { configSections: true, gitPanel: true, sessionHistory: true, readinessSection: true },
+  sidebarViews: {
+    mcpServers: true,
+    agents: true,
+    skills: true,
+    commands: true,
+    gitPanel: true,
+    sessionHistory: true,
+    readinessSection: true,
+  },
 };
 
 const NAV_HISTORY_MAX = 50;

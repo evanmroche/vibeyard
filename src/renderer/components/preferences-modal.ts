@@ -3,7 +3,8 @@ import { closeModal } from './modal.js';
 import { createCustomSelect, type CustomSelectInstance } from './custom-select.js';
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
-import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode } from '../../shared/types.js';
+import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
+import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode, ThemeId } from '../../shared/types.js';
 
 
 const overlay = document.getElementById('modal-overlay')!;
@@ -66,7 +67,15 @@ export function showPreferencesModal(): void {
   let defaultProviderSelect: CustomSelectInstance | null = null;
   let themeSelect: CustomSelectInstance | null = null;
   let debugModeCheckbox: HTMLInputElement | null = null;
-  let sidebarCheckboxes: { configSections: HTMLInputElement; gitPanel: HTMLInputElement; sessionHistory: HTMLInputElement; readinessSection: HTMLInputElement } | null = null;
+  let sidebarCheckboxes: {
+    mcpServers: HTMLInputElement;
+    agents: HTMLInputElement;
+    skills: HTMLInputElement;
+    commands: HTMLInputElement;
+    gitPanel: HTMLInputElement;
+    sessionHistory: HTMLInputElement;
+    readinessSection: HTMLInputElement;
+  } | null = null;
   let footerModeSelect: CustomSelectInstance | null = null;
   let windowBudgetInput: HTMLInputElement | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
@@ -234,12 +243,21 @@ export function showPreferencesModal(): void {
       content.appendChild(themeRow);
 
     } else if (section === 'sidebar') {
-      const views = appState.preferences.sidebarViews ?? { configSections: true, gitPanel: true, sessionHistory: true, readinessSection: true };
+      const views = appState.preferences.sidebarViews ?? {
+        mcpServers: true,
+        agents: true,
+        skills: true,
+        commands: true,
+        gitPanel: true,
+        sessionHistory: true,
+        readinessSection: true,
+      };
       const toggles: { key: keyof typeof views; label: string }[] = [
         { key: 'mcpServers', label: 'MCP Servers' },
         { key: 'agents', label: 'Agents' },
         { key: 'skills', label: 'Skills' },
         { key: 'commands', label: 'Commands' },
+        { key: 'gitPanel', label: 'Git Panel' },
         { key: 'readinessSection', label: 'AI Readiness' },
         { key: 'sessionHistory', label: 'Session History' },
       ];
