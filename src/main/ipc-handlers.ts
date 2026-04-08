@@ -311,6 +311,18 @@ export function registerIpcHandlers(): void {
     closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName)
   );
 
+  ipcMain.handle('worktree:reveal', (_event, projectPath: string, worktreePath: string) => {
+    // Only allow paths under <projectPath>/.vibeyard-worktrees/ — refuses
+    // arbitrary filesystem reveals from the renderer.
+    const resolvedProject = path.resolve(projectPath);
+    const resolvedWorktree = path.resolve(worktreePath);
+    const allowedPrefix = resolvedProject + path.sep + '.vibeyard-worktrees' + path.sep;
+    if (!resolvedWorktree.startsWith(allowedPrefix)) {
+      return Promise.resolve('not allowed');
+    }
+    return shell.openPath(resolvedWorktree);
+  });
+
   ipcMain.handle('pty:getCwd', (_event, sessionId: string) => getPtyCwd(sessionId));
 
   ipcMain.handle('fs:listFiles', (_event, cwd: string, query: string) => {

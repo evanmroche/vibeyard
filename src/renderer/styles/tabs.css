@@ -184,6 +184,141 @@
   color: var(--accent);
 }
 
+/* Worktree merge indicator (sits to the LEFT of #git-status in #tab-bar) */
+#worktree-merge-indicator {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+#worktree-merge-indicator.hidden {
+  display: none;
+}
+
+#worktree-merge-indicator.in-flight {
+  color: var(--text-secondary);
+}
+
+#worktree-merge-indicator.preserved {
+  color: var(--accent);
+}
+
+.glyph {
+  display: inline-block;
+  line-height: 1;
+}
+
+.glyph.spinner {
+  animation: wmi-spin 1.2s linear infinite;
+}
+
+@keyframes wmi-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Worktree merge dropdown (built on top of .tab-context-menu) */
+.worktree-merge-dropdown {
+  min-width: 280px;
+  max-width: 420px;
+  padding: 4px 0;
+}
+
+.worktree-merge-dropdown .group-header {
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 8px 12px 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 600;
+}
+
+.worktree-merge-dropdown .merge-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  cursor: default;
+}
+
+.worktree-merge-dropdown .merge-row:first-of-type {
+  border-top: none;
+}
+
+.worktree-merge-dropdown .merge-row.preserved {
+  cursor: pointer;
+}
+
+.worktree-merge-dropdown .merge-row.preserved:hover {
+  background: var(--bg-hover);
+}
+
+.worktree-merge-dropdown .merge-row .row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.worktree-merge-dropdown .merge-row .glyph.spinner {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.worktree-merge-dropdown .merge-row .session-name {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worktree-merge-dropdown .merge-row.preserved .session-name {
+  color: var(--accent);
+}
+
+.worktree-merge-dropdown .merge-row .reason {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.worktree-merge-dropdown .merge-row .path {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.worktree-merge-dropdown .merge-row .dismiss {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.worktree-merge-dropdown .merge-row .dismiss:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.worktree-merge-dropdown .merge-row.empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 12px;
+}
+
 #tab-actions {
   display: flex;
   align-items: center;

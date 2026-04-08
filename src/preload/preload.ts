@@ -69,6 +69,7 @@ export interface VibeyardApi {
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string): Promise<WorktreeCloseResult>;
+    reveal(projectPath: string, worktreePath: string): Promise<string>;
   };
   update: {
     checkNow(): Promise<void>;
@@ -221,6 +222,8 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:create', projectPath, sessionId, sessionName),
     close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string) =>
       ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName),
+    reveal: (projectPath: string, worktreePath: string) =>
+      ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),

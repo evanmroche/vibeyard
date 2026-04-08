@@ -311,6 +311,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+.config-section.hidden {
+  display: none;
+}
+
 .config-section-header {
   display: flex;
   align-items: center;

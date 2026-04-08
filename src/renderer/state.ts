@@ -233,6 +233,33 @@ class AppState {
     this.persist();
   }
 
+  getPreservedWorktrees(): PreservedWorktreeRecord[] {
+    return this.state.preservedWorktrees ?? [];
+  }
+
+  addPreservedWorktree(record: PreservedWorktreeRecord): void {
+    if (!this.state.preservedWorktrees) this.state.preservedWorktrees = [];
+    // Replace any existing entry with the same sessionId so the latest reason wins.
+    this.state.preservedWorktrees = [
+      ...this.state.preservedWorktrees.filter(r => r.sessionId !== record.sessionId),
+      record,
+    ];
+    this.persist();
+    this.emit('preserved-worktrees-changed');
+  }
+
+  removePreservedWorktree(sessionId: string): void {
+    if (!this.state.preservedWorktrees) return;
+    const before = this.state.preservedWorktrees.length;
+    this.state.preservedWorktrees = this.state.preservedWorktrees.filter(
+      r => r.sessionId !== sessionId
+    );
+    if (this.state.preservedWorktrees.length !== before) {
+      this.persist();
+      this.emit('preserved-worktrees-changed');
+    }
+  }
+
   get appLaunchCount(): number {
     return this.state.appLaunchCount ?? 0;
   }

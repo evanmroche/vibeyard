@@ -56,6 +56,7 @@ export interface VibeyardApi {
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string): Promise<WorktreeCloseResult>;
+    reveal(projectPath: string, worktreePath: string): Promise<string>;
   };
   update: {
     checkNow(): Promise<void>;
