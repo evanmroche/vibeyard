@@ -173,10 +173,15 @@ describe('load()', () => {
     mockLoad.mockResolvedValue(persisted);
     await appState.load();
     const views = appState.preferences.sidebarViews!;
+    // All 7 required keys in Preferences.sidebarViews must default to true.
+    // If any key is missing here, the Preferences → Sidebar save path will throw
+    // when it tries to read `sidebarCheckboxes.<missingKey>.checked`.
     expect(views.mcpServers).toBe(true);
     expect(views.agents).toBe(true);
     expect(views.skills).toBe(true);
     expect(views.commands).toBe(true);
+    expect(views.gitPanel).toBe(true);
+    expect(views.sessionHistory).toBe(true);
     expect(views.readinessSection).toBe(true);
   });
 
