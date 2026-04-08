@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const providerCaps = new Map([
-  ['claude', { costTracking: true, contextWindow: true, pendingPromptTrigger: 'startup-arg' }],
-  ['gemini', { costTracking: false, contextWindow: false, pendingPromptTrigger: 'startup-arg' }],
-  ['codex', { costTracking: false, contextWindow: false, pendingPromptTrigger: 'startup-arg' }],
+  ['claude', { costTracking: true, contextWindow: true, pendingPromptTrigger: 'startup-arg', interruptKey: 'Escape' }],
+  ['gemini', { costTracking: false, contextWindow: false, pendingPromptTrigger: 'startup-arg', interruptKey: 'Escape' }],
+  ['codex', { costTracking: false, contextWindow: false, pendingPromptTrigger: 'startup-arg', interruptKey: 'Escape' }],
+  // Fixture provider with no interruptKey, for negative coverage of the new key handler.
+  ['nokey', { costTracking: false, contextWindow: false, pendingPromptTrigger: 'startup-arg' }],
 ]);
 
 const mockPtyWrite = vi.fn();
@@ -56,6 +58,7 @@ vi.mock('@xterm/addon-web-links', () => ({
 
 vi.mock('../session-activity.js', () => ({
   initSession: vi.fn(),
+  notifyInterrupt: vi.fn(),
   removeSession: vi.fn(),
 }));
 
@@ -342,5 +345,84 @@ describe('terminal Ctrl+Shift+C clipboard copy', () => {
     const result = term.simulateKey({ ctrlKey: true, shiftKey: true, key: 'C', type: 'keydown' });
 
     expect(result).toBe(false);
+  });
+});
+
+// Regression: previously, src/renderer/index.ts scanned every PTY data chunk
+// for the literal substring "Interrupted" and called notifyInterrupt on any
+// match, which trivially false-fired during planning whenever streamed text
+// or file reads contained that word. The fix replaces the substring scan with
+// a per-keypress check on the provider's declared interruptKey (Escape for
+// claude/gemini/codex). These tests cover the new keypress trigger and assert
+// that other keys never reach notifyInterrupt.
+describe('terminal interrupt key detection', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+
+    vi.stubGlobal('document', new FakeDocument());
+    vi.stubGlobal('window', makeWindowStub());
+    vi.stubGlobal('navigator', { clipboard: { writeText: mockClipboardWrite } });
+  });
+
+  it('calls notifyInterrupt on Escape keydown for providers with interruptKey', async () => {
+    const sessionActivity = await import('../session-activity.js');
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s1', '/project', null, false, '', 'claude');
+    const term = instance.terminal as unknown as FakeTerminal;
+
+    term.simulateKey({ key: 'Escape', type: 'keydown' });
+
+    expect(sessionActivity.notifyInterrupt).toHaveBeenCalledTimes(1);
+    expect(sessionActivity.notifyInterrupt).toHaveBeenCalledWith('s1');
+  });
+
+  it('does not call notifyInterrupt on Escape keyup', async () => {
+    const sessionActivity = await import('../session-activity.js');
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s2', '/project', null, false, '', 'claude');
+    const term = instance.terminal as unknown as FakeTerminal;
+
+    term.simulateKey({ key: 'Escape', type: 'keyup' });
+
+    expect(sessionActivity.notifyInterrupt).not.toHaveBeenCalled();
+  });
+
+  it('does not call notifyInterrupt on non-interrupt keys', async () => {
+    const sessionActivity = await import('../session-activity.js');
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s3', '/project', null, false, '', 'claude');
+    const term = instance.terminal as unknown as FakeTerminal;
+
+    term.simulateKey({ key: 'a', type: 'keydown' });
+    term.simulateKey({ key: 'Enter', type: 'keydown' });
+    term.simulateKey({ key: 'Tab', type: 'keydown' });
+    term.simulateKey({ key: 'ArrowUp', type: 'keydown' });
+
+    expect(sessionActivity.notifyInterrupt).not.toHaveBeenCalled();
+  });
+
+  it('does not call notifyInterrupt for providers without interruptKey', async () => {
+    const sessionActivity = await import('../session-activity.js');
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    // 'nokey' is a fixture provider in providerCaps with no interruptKey set.
+    const instance = createTerminalPane('s4', '/project', null, false, '', 'nokey' as never);
+    const term = instance.terminal as unknown as FakeTerminal;
+
+    term.simulateKey({ key: 'Escape', type: 'keydown' });
+
+    expect(sessionActivity.notifyInterrupt).not.toHaveBeenCalled();
+  });
+
+  it('returns the default (truthy) on Escape so xterm still forwards the key to the PTY', async () => {
+    const { createTerminalPane } = await import('./terminal-pane.js');
+    const instance = createTerminalPane('s5', '/project', null, false, '', 'claude');
+    const term = instance.terminal as unknown as FakeTerminal;
+
+    const result = term.simulateKey({ key: 'Escape', type: 'keydown' });
+
+    // Must NOT be false — the CLI tool needs the actual Escape byte to interrupt.
+    expect(result).not.toBe(false);
   });
 });

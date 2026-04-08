@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { initSession, removeSession } from '../session-activity.js';
+import { initSession, notifyInterrupt, removeSession } from '../session-activity.js';
 import { markFreshSession } from '../session-insights.js';
 import { removeSession as removeCostSession, type CostInfo } from '../session-cost.js';
 import { removeSession as removeContextSession, type ContextWindowInfo } from '../session-context.js';
@@ -108,12 +108,23 @@ export function createTerminalPane(
     }
   }));
 
-  // Send CSI u encoding for Shift+Enter so Claude CLI treats it as newline
+  // Send CSI u encoding for Shift+Enter so Claude CLI treats it as newline.
+  // Also detect the provider's interrupt key (e.g. Escape for Claude Code) and
+  // mark the session as interrupted on keydown — this used to be inferred by
+  // scanning PTY output for the literal string "Interrupted", which trivially
+  // false-fired during planning whenever streamed text or file reads contained
+  // that word. Keypress detection is unambiguous: only a real user action can
+  // trigger it. We always return the default (let xterm forward the key to the
+  // PTY) so the CLI tool still receives the actual interrupt signal.
+  const interruptKey = caps?.interruptKey;
   attachClipboardCopyHandler(terminal, (e) => {
     if (e.shiftKey && e.key === 'Enter') {
       if (e.type === 'keydown') window.vibeyard.pty.write(sessionId, '\x1b[13;2u');
       e.preventDefault();
       return false;
+    }
+    if (interruptKey && e.type === 'keydown' && e.key === interruptKey) {
+      notifyInterrupt(sessionId);
     }
   });
 
