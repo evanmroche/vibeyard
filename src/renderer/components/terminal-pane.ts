@@ -12,7 +12,7 @@ import type { ProviderId } from '../types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
 import { FilePathLinkProvider, GithubLinkProvider } from './terminal-link-provider.js';
 import { attachClipboardCopyHandler } from './terminal-utils.js';
-import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
+import { THEMES, DEFAULT_THEME_ID, applyTheme, type ThemeId } from '../themes.js';
 import { appState } from '../state.js';
 
 interface TerminalInstance {
@@ -180,6 +180,16 @@ export function updateAllTerminalThemes(xtermTheme: ITheme): void {
   for (const instance of instances.values()) {
     instance.terminal.options.theme = xtermTheme;
   }
+}
+
+/**
+ * Apply a theme to the document and propagate the xterm colors to every live terminal.
+ * Single source of truth for "switch theme everywhere"; no-op when the requested
+ * theme is already active (applyTheme short-circuits).
+ */
+export function applyThemeAndPropagate(themeId: ThemeId): void {
+  const { theme, changed } = applyTheme(themeId);
+  if (changed) updateAllTerminalThemes(theme.xterm);
 }
 
 export function setPendingPrompt(sessionId: string, prompt: string): void {
