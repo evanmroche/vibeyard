@@ -22,6 +22,7 @@ export class CodexProvider implements CliProvider {
       configReading: true,
       shiftEnterNewline: false,
       pendingPromptTrigger: 'startup-arg',
+      interruptKey: 'Escape',
     },
     defaultContextWindowSize: 200_000,
   };

@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { initSession, removeSession } from '../session-activity.js';
+import { initSession, notifyInterrupt, removeSession } from '../session-activity.js';
 import { markFreshSession } from '../session-insights.js';
 import { removeSession as removeCostSession, type CostInfo } from '../session-cost.js';
 import { removeSession as removeContextSession, type ContextWindowInfo } from '../session-context.js';
@@ -40,7 +40,25 @@ interface TerminalInstance {
 }
 
 const instances = new Map<string, TerminalInstance>();
+/**
+ * Auxiliary terminals (project shells, remote session terminals) that aren't keyed by
+ * session id but still need theme propagation. Registered/unregistered by their owners.
+ */
+const auxTerminals = new Set<Terminal>();
 let focusedSessionId: string | null = null;
+
+export function registerAuxTerminal(terminal: Terminal): void {
+  auxTerminals.add(terminal);
+}
+
+export function unregisterAuxTerminal(terminal: Terminal): void {
+  auxTerminals.delete(terminal);
+}
+
+/** Returns the active theme's xterm palette, falling back to the default theme. */
+export function getActiveXtermTheme(): ITheme {
+  return THEMES[appState.preferences.theme ?? DEFAULT_THEME_ID].xterm;
+}
 
 export function createTerminalPane(
   sessionId: string,
@@ -80,9 +98,8 @@ export function createTerminalPane(
   statusBar.appendChild(costDisplay);
   element.appendChild(statusBar);
 
-  const activeThemeId = appState.preferences.theme ?? DEFAULT_THEME_ID;
   const terminal = new Terminal({
-    theme: THEMES[activeThemeId].xterm,
+    theme: getActiveXtermTheme(),
     fontSize: 14,
     fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace",
     cursorBlink: true,
@@ -108,12 +125,23 @@ export function createTerminalPane(
     }
   }));
 
-  // Send CSI u encoding for Shift+Enter so Claude CLI treats it as newline
+  // Send CSI u encoding for Shift+Enter so Claude CLI treats it as newline.
+  // Also detect the provider's interrupt key (e.g. Escape for Claude Code) and
+  // mark the session as interrupted on keydown — this used to be inferred by
+  // scanning PTY output for the literal string "Interrupted", which trivially
+  // false-fired during planning whenever streamed text or file reads contained
+  // that word. Keypress detection is unambiguous: only a real user action can
+  // trigger it. We always return the default (let xterm forward the key to the
+  // PTY) so the CLI tool still receives the actual interrupt signal.
+  const interruptKey = caps?.interruptKey;
   attachClipboardCopyHandler(terminal, (e) => {
     if (e.shiftKey && e.key === 'Enter') {
       if (e.type === 'keydown') window.vibeyard.pty.write(sessionId, '\x1b[13;2u');
       e.preventDefault();
       return false;
+    }
+    if (interruptKey && e.type === 'keydown' && e.key === interruptKey) {
+      notifyInterrupt(sessionId);
     }
   });
 
@@ -179,6 +207,9 @@ export function getAllInstances(): Map<string, TerminalInstance> {
 export function updateAllTerminalThemes(xtermTheme: ITheme): void {
   for (const instance of instances.values()) {
     instance.terminal.options.theme = xtermTheme;
+  }
+  for (const terminal of auxTerminals) {
+    terminal.options.theme = xtermTheme;
   }
 }
 

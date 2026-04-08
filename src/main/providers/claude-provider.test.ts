@@ -68,6 +68,7 @@ describe('meta', () => {
     expect(caps.shiftEnterNewline).toBe(true);
     expect(caps.pendingPromptTrigger).toBe('startup-arg');
     expect(caps.planModeArg).toBe('--permission-mode plan');
+    expect(caps.interruptKey).toBe('Escape');
   });
 
   it('has defaultContextWindowSize of 200,000', () => {

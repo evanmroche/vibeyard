@@ -44,6 +44,7 @@ export class ClaudeProvider implements CliProvider {
       shiftEnterNewline: true,
       pendingPromptTrigger: 'startup-arg',
       planModeArg: '--permission-mode plan',
+      interruptKey: 'Escape',
     },
     defaultContextWindowSize: 200_000,
   };

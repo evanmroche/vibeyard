@@ -23,6 +23,7 @@ export class GeminiProvider implements CliProvider {
       shiftEnterNewline: false,
       pendingPromptTrigger: 'startup-arg',
       planModeArg: '--approval-mode=plan',
+      interruptKey: 'Escape',
     },
     defaultContextWindowSize: 1_000_000,
   };

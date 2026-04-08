@@ -26,6 +26,14 @@ export interface CliProviderCapabilities {
   shiftEnterNewline: boolean;
   pendingPromptTrigger: PendingPromptTrigger;
   planModeArg?: string;
+  /**
+   * Keyboard key (KeyboardEvent.key value, e.g. 'Escape') the user presses
+   * inside the terminal to interrupt the CLI tool's current operation.
+   * When set, the renderer marks the session as interrupted on keydown so the
+   * tab dot reflects the interrupt before any hook fires. Leave unset to
+   * disable in-terminal interrupt detection for the provider.
+   */
+  interruptKey?: string;
 }
 
 export interface CliProviderMeta {
