@@ -3,6 +3,7 @@ import { showModal, setModalError, closeModal } from './modal.js';
 import { showPreferencesModal } from './preferences-modal.js';
 import { onChange as onCostChange, getAggregateCost } from '../session-cost.js';
 import { hasUnreadInProject, onChange as onUnreadChange } from '../session-unread.js';
+import { getStatus, onChange as onStatusChange, type SessionStatus } from '../session-activity.js';
 import {
   startPolling as startWindowPolling,
   stopPolling as stopWindowPolling,
@@ -26,6 +27,20 @@ const btnToggleSidebar = document.getElementById('btn-toggle-sidebar')!;
 
 const SIDEBAR_MIN = 150;
 const SIDEBAR_MAX = 500;
+
+// Highest priority first. Determines which status dot to show when a
+// project has multiple sessions in different states.
+const STATUS_PRIORITY: SessionStatus[] = ['input', 'completed', 'waiting', 'working', 'idle'];
+
+function projectStatus(project: ProjectRecord): SessionStatus | null {
+  if (project.sessions.length === 0) return null;
+  const present = new Set<SessionStatus>();
+  for (const s of project.sessions) present.add(getStatus(s.id));
+  for (const status of STATUS_PRIORITY) {
+    if (present.has(status)) return status;
+  }
+  return 'idle';
+}
 
 export function toggleSidebar(): void {
   appState.toggleSidebar();
@@ -70,6 +85,27 @@ export function initSidebar(): void {
   sidebarFooterEl.addEventListener('click', cycleFooterMode);
 
   onUnreadChange(render);
+
+  onStatusChange((sessionId) => {
+    const project = appState.projects.find(p => p.sessions.some(s => s.id === sessionId));
+    if (!project) return;
+    const newStatus = projectStatus(project);
+    const item = projectListEl.querySelector<HTMLElement>(`.project-item[data-project-id="${project.id}"]`);
+    if (!item) return;
+    const existingDot = item.querySelector<HTMLElement>('.project-status-dot');
+    if (newStatus === null) {
+      existingDot?.remove();
+      return;
+    }
+    if (existingDot) {
+      existingDot.className = `project-status-dot ${newStatus}`;
+    } else {
+      const dot = document.createElement('span');
+      dot.className = `project-status-dot ${newStatus}`;
+      item.prepend(dot);
+    }
+  });
+
   appState.on('preferences-changed', () => {
     syncFooterPolling();
     renderFooter();
@@ -91,7 +127,13 @@ function render(): void {
   for (const project of appState.projects) {
     const el = document.createElement('div');
     el.className = 'project-item' + (project.id === appState.activeProjectId ? ' active' : '');
+    el.dataset.projectId = project.id;
+
+    const status = projectStatus(project);
+    const dotHtml = status ? `<span class="project-status-dot ${status}"></span>` : '';
+
     el.innerHTML = `
+      ${dotHtml}
       <div style="flex:1;min-width:0">
         <div class="project-name${hasUnreadInProject(project.id) ? ' unread' : ''}">${esc(project.name)}${project.sessions.length ? ` <span class="project-session-count">(${project.sessions.length})</span>` : ''}</div>
         <div class="project-path">${esc(project.path)}</div>
@@ -245,12 +287,40 @@ export function promptNewProject(): void {
   }
 }
 
+const RESIZE_HOVER_DELAY = 350;
+
 function initResizeHandle(): void {
   let dragging = false;
+  let hovering = false;
+  let hoverTimer: number | null = null;
+
+  const clearHoverTimer = () => {
+    if (hoverTimer !== null) {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+  };
+
+  resizeHandle.addEventListener('mouseenter', () => {
+    hovering = true;
+    if (dragging) return;
+    clearHoverTimer();
+    hoverTimer = window.setTimeout(() => {
+      hoverTimer = null;
+      if (hovering) resizeHandle.classList.add('hovering');
+    }, RESIZE_HOVER_DELAY);
+  });
+
+  resizeHandle.addEventListener('mouseleave', () => {
+    hovering = false;
+    clearHoverTimer();
+    if (!dragging) resizeHandle.classList.remove('hovering');
+  });
 
   resizeHandle.addEventListener('mousedown', (e) => {
     e.preventDefault();
     dragging = true;
+    clearHoverTimer();
     resizeHandle.classList.add('active');
     document.body.classList.add('sidebar-resizing');
     document.body.style.userSelect = 'none';
@@ -271,6 +341,8 @@ function initResizeHandle(): void {
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
     appState.setSidebarWidth(parseInt(sidebarEl.style.width, 10));
+    // Only keep the hover indicator if the cursor is still over the handle.
+    if (!hovering) resizeHandle.classList.remove('hovering');
   });
 }
 

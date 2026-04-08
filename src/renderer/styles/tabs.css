@@ -204,7 +204,10 @@
 }
 
 #worktree-merge-indicator.preserved {
-  color: var(--accent);
+  /* Intentionally not var(--accent) — the warning glyph must read as a
+     warning in every theme (some themes' accent is blue/purple/cyan).
+     Matches the #f44336 used for error states in preferences.css. */
+  color: #f44336;
 }
 
 .glyph {
