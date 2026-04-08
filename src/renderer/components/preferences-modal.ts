@@ -3,6 +3,7 @@ import { closeModal } from './modal.js';
 import { createCustomSelect, type CustomSelectInstance } from './custom-select.js';
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
+import { THEMES, DEFAULT_THEME_ID, type ThemeId } from '../themes.js';
 import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode } from '../../shared/types.js';
 
 
