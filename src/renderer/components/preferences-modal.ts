@@ -4,6 +4,7 @@ import { createCustomSelect, type CustomSelectInstance } from './custom-select.j
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
 import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
+import { applyThemeAndPropagate } from './terminal-pane.js';
 import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode, ThemeId } from '../../shared/types.js';
 
 
@@ -78,6 +79,15 @@ export function showPreferencesModal(): void {
   } | null = null;
   let footerModeSelect: CustomSelectInstance | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
+
+  // Track live theme preview so Cancel can revert back to what was active on open.
+  const originalThemeId: ThemeId = appState.preferences.theme ?? DEFAULT_THEME_ID;
+  let previewedThemeId: ThemeId = originalThemeId;
+
+  function previewTheme(themeId: ThemeId) {
+    previewedThemeId = themeId;
+    applyThemeAndPropagate(themeId);
+  }
 
   function cleanupRecorder() {
     if (activeRecorder) {
@@ -233,9 +243,11 @@ export function showPreferencesModal(): void {
       const themeLabel = document.createElement('label');
       themeLabel.textContent = 'Theme';
 
-      const currentTheme = appState.preferences.theme ?? DEFAULT_THEME_ID;
       const themeOptions = Object.values(THEMES).map(t => ({ value: t.id, label: t.label }));
-      themeSelect = createCustomSelect('pref-theme', themeOptions, currentTheme);
+      themeSelect = createCustomSelect('pref-theme', themeOptions, previewedThemeId);
+      themeSelect.onChange((value) => {
+        previewTheme(value as ThemeId);
+      });
 
       themeRow.appendChild(themeLabel);
       themeRow.appendChild(themeSelect.element);
@@ -761,8 +773,8 @@ export function showPreferencesModal(): void {
     if (defaultProviderSelect) {
       appState.setPreference('defaultProvider', defaultProviderSelect.getValue() as ProviderId);
     }
-    if (themeSelect) {
-      appState.setPreference('theme', themeSelect.getValue() as ThemeId);
+    if (previewedThemeId !== originalThemeId) {
+      appState.setPreference('theme', previewedThemeId);
     }
     if (debugModeCheckbox && debugModeCheckbox.checked !== appState.preferences.debugMode) {
       appState.setPreference('debugMode', debugModeCheckbox.checked);
@@ -794,6 +806,9 @@ export function showPreferencesModal(): void {
 
   const handleCancel = () => {
     cleanupRecorder();
+    if (previewedThemeId !== originalThemeId) {
+      previewTheme(originalThemeId);
+    }
     closeModal();
     modal.classList.remove('modal-wide');
     btnConfirm.textContent = 'Create';
