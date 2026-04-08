@@ -88,6 +88,17 @@ app.whenReady().then(async () => {
   createAppMenu(state.preferences?.debugMode ?? false);
   createWindow();
 
+  // Warn if Python is missing on Windows (hooks depend on it)
+  const pythonWarning = checkPythonAvailable();
+  if (pythonWarning) {
+    console.warn(pythonWarning);
+    dialog.showMessageBox(mainWindow!, {
+      type: 'warning',
+      title: 'Vibeyard — Python Not Found',
+      message: pythonWarning,
+    });
+  }
+
   // Install hooks and status scripts for available providers (after window creation so dialogs can attach)
   for (const provider of getAllProviders()) {
     if (provider.validatePrerequisites().ok) {
