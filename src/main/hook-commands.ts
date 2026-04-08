@@ -153,8 +153,13 @@ export function wrapPythonHookCmd(
     const pyCmd = path.join(STATUS_DIR, scriptName).replace(/\\/g, '/');
     return `python "${pyCmd}" "${hookMarker}"`;
   }
-  // Unix: inline the Python in sh -c, escaping double-quotes
-  const escaped = pythonCode.replace(/"/g, '\\"');
+  // Unix: inline the Python in sh -c '...', escaping shell-sensitive chars.
+  // Double-quotes get backslash-escaped for the inner `python3 -c "..."` string.
+  // Single-quotes would close the outer sh -c '...' early, so we use the POSIX
+  // trick: ' → '\'' (close quote, escaped literal quote, reopen quote).
+  const escaped = pythonCode
+    .replace(/"/g, '\\"')
+    .replace(/'/g, "'\\''");
   const cat = pipeStdin ? 'cat | ' : '';
   return `sh -c '${cat}/usr/bin/python3 -c "${escaped}" 2>/dev/null ${hookMarker}'`;
 }

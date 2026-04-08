@@ -25,10 +25,22 @@ beforeEach(() => {
 });
 
 describe('THEMES registry', () => {
-  it('exposes all 5 expected preset themes', async () => {
+  it('exposes all 11 expected preset themes', async () => {
     const { THEMES } = await import('./themes.js');
     const ids = Object.keys(THEMES).sort();
-    expect(ids).toEqual(['dracula', 'light', 'midnight-red', 'nord', 'solarized-dark']);
+    expect(ids).toEqual([
+      'catppuccin-mocha',
+      'dracula',
+      'gruvbox-dark',
+      'light',
+      'midnight-red',
+      'monokai',
+      'nord',
+      'one-dark',
+      'rose-pine',
+      'solarized-dark',
+      'tokyo-night',
+    ]);
   });
 
   it('every theme defines a label, cssVars, and xterm palette', async () => {
