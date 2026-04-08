@@ -215,6 +215,16 @@ export interface Preferences {
     sessionHistory: boolean;
     readinessSection: boolean;
   };
+  /** Controls which items are visible in the topbar (`#tab-bar`). Each key defaults to true. */
+  topbarItems?: {
+    gitStatus: boolean;
+    help: boolean;
+    usageStats: boolean;
+    toggleTerminal: boolean;
+    mcpInspector: boolean;
+    toggleSwarm: boolean;
+    newSession: boolean;
+  };
 }
 
 // --- Claude 5-Hour Usage Window ---

@@ -43,6 +43,15 @@ export const defaultPreferences: Preferences = {
     sessionHistory: true,
     readinessSection: true,
   },
+  topbarItems: {
+    gitStatus: true,
+    help: true,
+    usageStats: true,
+    toggleTerminal: true,
+    mcpInspector: true,
+    toggleSwarm: true,
+    newSession: true,
+  },
 };
 
 /**
