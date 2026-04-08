@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+
+# Lockfiles — huge and low-information for AI context
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Build outputs
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Electron-builder distributables
+*.dmg
+*.AppImage
+*.deb
+*.snap
+
+# Environment files
+.env
+.env.*
+
+# IDE and OS metadata
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Binary image assets (Claude can't read image content meaningfully)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.icns
+*.webp
+
+# Fonts
+*.woff
+*.woff2
+*.ttf
+*.otf
+*.eot
+
+# Audio / video
+*.mp4
+*.mov
+*.webm
+*.mp3
+*.wav
