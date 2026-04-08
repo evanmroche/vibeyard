@@ -5,8 +5,7 @@ import { createCustomSelect, type CustomSelectInstance } from './custom-select.j
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
 import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
-import { applyThemeAndPropagate } from './terminal-pane.js';
-import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode, ThemeId } from '../../shared/types.js';
+import type { CliProviderMeta, Preferences, ProviderId, SettingsValidationResult, SidebarFooterMode, ThemeId } from '../../shared/types.js';
 
 
 const overlay = document.getElementById('modal-overlay')!;
@@ -59,46 +58,13 @@ export function showPreferencesModal(): void {
   layout.appendChild(content);
   bodyEl.appendChild(layout);
 
-  // Build section content
   let currentSection: Section = 'general';
-  let soundCheckbox: HTMLInputElement | null = null;
-  let notificationsCheckbox: HTMLInputElement | null = null;
-  let historyCheckbox: HTMLInputElement | null = null;
-  let insightsCheckbox: HTMLInputElement | null = null;
-  let autoTitleCheckbox: HTMLInputElement | null = null;
-  let worktreePerSessionCheckbox: HTMLInputElement | null = null;
+  // These outlive renderSection() because _cleanup destroys them on modal close.
   let defaultProviderSelect: CustomSelectInstance | null = null;
   let themeSelect: CustomSelectInstance | null = null;
-  let debugModeCheckbox: HTMLInputElement | null = null;
-  let sidebarCheckboxes: {
-    mcpServers: HTMLInputElement;
-    agents: HTMLInputElement;
-    skills: HTMLInputElement;
-    commands: HTMLInputElement;
-    gitPanel: HTMLInputElement;
-    sessionHistory: HTMLInputElement;
-    readinessSection: HTMLInputElement;
-  } | null = null;
-  let topbarCheckboxes: {
-    gitStatus: HTMLInputElement;
-    help: HTMLInputElement;
-    usageStats: HTMLInputElement;
-    toggleTerminal: HTMLInputElement;
-    mcpInspector: HTMLInputElement;
-    toggleSwarm: HTMLInputElement;
-    newSession: HTMLInputElement;
-  } | null = null;
-  let footerModeSelect: CustomSelectInstance | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
 
-  // Track live theme preview so Cancel can revert back to what was active on open.
-  const originalThemeId: ThemeId = appState.preferences.theme ?? DEFAULT_THEME_ID;
-  let previewedThemeId: ThemeId = originalThemeId;
-
-  function previewTheme(themeId: ThemeId) {
-    previewedThemeId = themeId;
-    applyThemeAndPropagate(themeId);
-  }
+  const snapshot: Preferences = structuredClone(appState.preferences);
 
   function cleanupRecorder() {
     if (activeRecorder) {
@@ -130,17 +96,24 @@ export function showPreferencesModal(): void {
       const buildProviderOptions = (providers: CliProviderMeta[]) =>
         providers.map(p => ({ value: p.id, label: p.displayName }));
 
-      let snapshot = getProviderAvailabilitySnapshot();
-      if (snapshot) {
-        defaultProviderSelect = createCustomSelect('pref-default-provider', buildProviderOptions(snapshot.providers), currentDefault);
+      const wireProviderSelect = (sel: CustomSelectInstance) => {
+        sel.onChange((v) => appState.setPreference('defaultProvider', v as ProviderId));
+      };
+
+      let providerSnapshot = getProviderAvailabilitySnapshot();
+      if (providerSnapshot) {
+        defaultProviderSelect = createCustomSelect('pref-default-provider', buildProviderOptions(providerSnapshot.providers), currentDefault);
+        wireProviderSelect(defaultProviderSelect);
       } else {
         defaultProviderSelect = createCustomSelect('pref-default-provider', [{ value: currentDefault, label: 'Loading…' }], currentDefault);
+        wireProviderSelect(defaultProviderSelect);
         loadProviderAvailability().then(() => {
           if (currentSection !== 'general') return;
-          snapshot = getProviderAvailabilitySnapshot();
-          if (snapshot) {
+          providerSnapshot = getProviderAvailabilitySnapshot();
+          if (providerSnapshot) {
             if (defaultProviderSelect) defaultProviderSelect.destroy();
-            defaultProviderSelect = createCustomSelect('pref-default-provider', buildProviderOptions(snapshot.providers), currentDefault);
+            defaultProviderSelect = createCustomSelect('pref-default-provider', buildProviderOptions(providerSnapshot.providers), currentDefault);
+            wireProviderSelect(defaultProviderSelect);
             providerRow.querySelector('.custom-select')?.remove();
             providerRow.appendChild(defaultProviderSelect.element);
           }
@@ -158,10 +131,13 @@ export function showPreferencesModal(): void {
       label.htmlFor = 'pref-sound-on-waiting';
       label.textContent = 'Play sound when session finishes work';
 
-      soundCheckbox = document.createElement('input');
+      const soundCheckbox = document.createElement('input');
       soundCheckbox.type = 'checkbox';
       soundCheckbox.id = 'pref-sound-on-waiting';
       soundCheckbox.checked = appState.preferences.soundOnSessionWaiting;
+      soundCheckbox.addEventListener('change', () => {
+        appState.setPreference('soundOnSessionWaiting', soundCheckbox.checked);
+      });
 
       row.appendChild(label);
       row.appendChild(soundCheckbox);
@@ -174,10 +150,13 @@ export function showPreferencesModal(): void {
       notifLabel.htmlFor = 'pref-notifications-desktop';
       notifLabel.textContent = 'Desktop notifications when sessions need attention';
 
-      notificationsCheckbox = document.createElement('input');
+      const notificationsCheckbox = document.createElement('input');
       notificationsCheckbox.type = 'checkbox';
       notificationsCheckbox.id = 'pref-notifications-desktop';
       notificationsCheckbox.checked = appState.preferences.notificationsDesktop;
+      notificationsCheckbox.addEventListener('change', () => {
+        appState.setPreference('notificationsDesktop', notificationsCheckbox.checked);
+      });
 
       notifRow.appendChild(notifLabel);
       notifRow.appendChild(notificationsCheckbox);
@@ -190,10 +169,13 @@ export function showPreferencesModal(): void {
       historyLabel.htmlFor = 'pref-session-history';
       historyLabel.textContent = 'Record session history when sessions close';
 
-      historyCheckbox = document.createElement('input');
+      const historyCheckbox = document.createElement('input');
       historyCheckbox.type = 'checkbox';
       historyCheckbox.id = 'pref-session-history';
       historyCheckbox.checked = appState.preferences.sessionHistoryEnabled;
+      historyCheckbox.addEventListener('change', () => {
+        appState.setPreference('sessionHistoryEnabled', historyCheckbox.checked);
+      });
 
       historyRow.appendChild(historyLabel);
       historyRow.appendChild(historyCheckbox);
@@ -206,10 +188,13 @@ export function showPreferencesModal(): void {
       insightsLabel.htmlFor = 'pref-insights-enabled';
       insightsLabel.textContent = 'Show insight alerts';
 
-      insightsCheckbox = document.createElement('input');
+      const insightsCheckbox = document.createElement('input');
       insightsCheckbox.type = 'checkbox';
       insightsCheckbox.id = 'pref-insights-enabled';
       insightsCheckbox.checked = appState.preferences.insightsEnabled;
+      insightsCheckbox.addEventListener('change', () => {
+        appState.setPreference('insightsEnabled', insightsCheckbox.checked);
+      });
 
       insightsRow.appendChild(insightsLabel);
       insightsRow.appendChild(insightsCheckbox);
@@ -222,10 +207,13 @@ export function showPreferencesModal(): void {
       autoTitleLabel.htmlFor = 'pref-auto-title';
       autoTitleLabel.textContent = 'Auto-name sessions from conversation title';
 
-      autoTitleCheckbox = document.createElement('input');
+      const autoTitleCheckbox = document.createElement('input');
       autoTitleCheckbox.type = 'checkbox';
       autoTitleCheckbox.id = 'pref-auto-title';
       autoTitleCheckbox.checked = appState.preferences.autoTitleEnabled;
+      autoTitleCheckbox.addEventListener('change', () => {
+        appState.setPreference('autoTitleEnabled', autoTitleCheckbox.checked);
+      });
 
       autoTitleRow.appendChild(autoTitleLabel);
       autoTitleRow.appendChild(autoTitleCheckbox);
@@ -238,10 +226,13 @@ export function showPreferencesModal(): void {
       worktreeLabel.htmlFor = 'pref-worktree-per-session';
       worktreeLabel.textContent = 'Create a git worktree per session (auto-merged on close)';
 
-      worktreePerSessionCheckbox = document.createElement('input');
+      const worktreePerSessionCheckbox = document.createElement('input');
       worktreePerSessionCheckbox.type = 'checkbox';
       worktreePerSessionCheckbox.id = 'pref-worktree-per-session';
       worktreePerSessionCheckbox.checked = appState.preferences.worktreePerSession ?? false;
+      worktreePerSessionCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreePerSession', worktreePerSessionCheckbox.checked);
+      });
 
       worktreeRow.appendChild(worktreeLabel);
       worktreeRow.appendChild(worktreePerSessionCheckbox);
@@ -255,9 +246,9 @@ export function showPreferencesModal(): void {
       themeLabel.textContent = 'Theme';
 
       const themeOptions = Object.values(THEMES).map(t => ({ value: t.id, label: t.label }));
-      themeSelect = createCustomSelect('pref-theme', themeOptions, previewedThemeId);
+      themeSelect = createCustomSelect('pref-theme', themeOptions, appState.preferences.theme ?? DEFAULT_THEME_ID);
       themeSelect.onChange((value) => {
-        previewTheme(value as ThemeId);
+        appState.setPreference('theme', value as ThemeId);
       });
 
       themeRow.appendChild(themeLabel);
@@ -284,7 +275,18 @@ export function showPreferencesModal(): void {
         { key: 'sessionHistory', label: 'Session History' },
       ];
 
-      const checkboxes: Record<string, HTMLInputElement> = {};
+      const checkboxes = {} as Record<keyof typeof views, HTMLInputElement>;
+      const commitSidebarViews = () => {
+        appState.setPreference('sidebarViews', {
+          mcpServers: checkboxes.mcpServers.checked,
+          agents: checkboxes.agents.checked,
+          skills: checkboxes.skills.checked,
+          commands: checkboxes.commands.checked,
+          gitPanel: checkboxes.gitPanel.checked,
+          sessionHistory: checkboxes.sessionHistory.checked,
+          readinessSection: checkboxes.readinessSection.checked,
+        });
+      };
       for (const toggle of toggles) {
         const row = document.createElement('div');
         row.className = 'modal-toggle-field';
@@ -297,13 +299,13 @@ export function showPreferencesModal(): void {
         cb.type = 'checkbox';
         cb.id = `pref-sidebar-${toggle.key}`;
         cb.checked = views[toggle.key] ?? true;
+        cb.addEventListener('change', commitSidebarViews);
 
         row.appendChild(label);
         row.appendChild(cb);
         content.appendChild(row);
         checkboxes[toggle.key] = cb;
       }
-      sidebarCheckboxes = checkboxes as typeof sidebarCheckboxes;
 
       // Footer mode selector
       const currentMode: SidebarFooterMode = appState.preferences.sidebarFooterMode ?? 'cost';
@@ -311,7 +313,7 @@ export function showPreferencesModal(): void {
       footerRow.className = 'modal-toggle-field';
       const footerLabel = document.createElement('label');
       footerLabel.textContent = 'Sidebar footer';
-      footerModeSelect = createCustomSelect(
+      const footerModeSelect = createCustomSelect(
         'pref-sidebar-footer-mode',
         [
           { value: 'off', label: 'Off' },
@@ -320,6 +322,9 @@ export function showPreferencesModal(): void {
         ],
         currentMode,
       );
+      footerModeSelect.onChange((v) => {
+        appState.setPreference('sidebarFooterMode', v as SidebarFooterMode);
+      });
       footerRow.appendChild(footerLabel);
       footerRow.appendChild(footerModeSelect.element);
       content.appendChild(footerRow);
@@ -336,7 +341,18 @@ export function showPreferencesModal(): void {
         { key: 'newSession', label: 'New Session' },
       ];
 
-      const checkboxes: Record<string, HTMLInputElement> = {};
+      const checkboxes = {} as Record<keyof typeof items, HTMLInputElement>;
+      const commitTopbarItems = () => {
+        appState.setPreference('topbarItems', {
+          gitStatus: checkboxes.gitStatus.checked,
+          help: checkboxes.help.checked,
+          usageStats: checkboxes.usageStats.checked,
+          toggleTerminal: checkboxes.toggleTerminal.checked,
+          mcpInspector: checkboxes.mcpInspector.checked,
+          toggleSwarm: checkboxes.toggleSwarm.checked,
+          newSession: checkboxes.newSession.checked,
+        });
+      };
       for (const toggle of toggles) {
         const row = document.createElement('div');
         row.className = 'modal-toggle-field';
@@ -349,13 +365,13 @@ export function showPreferencesModal(): void {
         cb.type = 'checkbox';
         cb.id = `pref-topbar-${toggle.key}`;
         cb.checked = items[toggle.key] ?? true;
+        cb.addEventListener('change', commitTopbarItems);
 
         row.appendChild(label);
         row.appendChild(cb);
         content.appendChild(row);
         checkboxes[toggle.key] = cb;
       }
-      topbarCheckboxes = checkboxes as typeof topbarCheckboxes;
 
     } else if (section === 'shortcuts') {
       renderShortcutsSection(content);
@@ -447,10 +463,14 @@ export function showPreferencesModal(): void {
       debugLabel.htmlFor = 'pref-debug-mode';
       debugLabel.textContent = 'Debug Mode';
 
-      debugModeCheckbox = document.createElement('input');
+      const debugModeCheckbox = document.createElement('input');
       debugModeCheckbox.type = 'checkbox';
       debugModeCheckbox.id = 'pref-debug-mode';
       debugModeCheckbox.checked = appState.preferences.debugMode;
+      debugModeCheckbox.addEventListener('change', () => {
+        appState.setPreference('debugMode', debugModeCheckbox.checked);
+        window.vibeyard.menu.rebuild(debugModeCheckbox.checked);
+      });
 
       debugRow.appendChild(debugLabel);
       debugRow.appendChild(debugModeCheckbox);
@@ -795,65 +815,8 @@ export function showPreferencesModal(): void {
     (overlay as any)._cleanup = null;
   }
 
-  const save = () => {
-    if (soundCheckbox) {
-      appState.setPreference('soundOnSessionWaiting', soundCheckbox.checked);
-    }
-    if (notificationsCheckbox) {
-      appState.setPreference('notificationsDesktop', notificationsCheckbox.checked);
-    }
-    if (historyCheckbox) {
-      appState.setPreference('sessionHistoryEnabled', historyCheckbox.checked);
-    }
-    if (insightsCheckbox) {
-      appState.setPreference('insightsEnabled', insightsCheckbox.checked);
-    }
-    if (autoTitleCheckbox) {
-      appState.setPreference('autoTitleEnabled', autoTitleCheckbox.checked);
-    }
-    if (worktreePerSessionCheckbox) {
-      appState.setPreference('worktreePerSession', worktreePerSessionCheckbox.checked);
-    }
-    if (defaultProviderSelect) {
-      appState.setPreference('defaultProvider', defaultProviderSelect.getValue() as ProviderId);
-    }
-    if (previewedThemeId !== originalThemeId) {
-      appState.setPreference('theme', previewedThemeId);
-    }
-    if (debugModeCheckbox && debugModeCheckbox.checked !== appState.preferences.debugMode) {
-      appState.setPreference('debugMode', debugModeCheckbox.checked);
-      window.vibeyard.menu.rebuild(debugModeCheckbox.checked);
-    }
-    if (sidebarCheckboxes) {
-      appState.setPreference('sidebarViews', {
-        mcpServers: sidebarCheckboxes.mcpServers.checked,
-        agents: sidebarCheckboxes.agents.checked,
-        skills: sidebarCheckboxes.skills.checked,
-        commands: sidebarCheckboxes.commands.checked,
-        gitPanel: sidebarCheckboxes.gitPanel.checked,
-        sessionHistory: sidebarCheckboxes.sessionHistory.checked,
-        readinessSection: sidebarCheckboxes.readinessSection.checked,
-      });
-    }
-    if (topbarCheckboxes) {
-      appState.setPreference('topbarItems', {
-        gitStatus: topbarCheckboxes.gitStatus.checked,
-        help: topbarCheckboxes.help.checked,
-        usageStats: topbarCheckboxes.usageStats.checked,
-        toggleTerminal: topbarCheckboxes.toggleTerminal.checked,
-        mcpInspector: topbarCheckboxes.mcpInspector.checked,
-        toggleSwarm: topbarCheckboxes.toggleSwarm.checked,
-        newSession: topbarCheckboxes.newSession.checked,
-      });
-    }
-    if (footerModeSelect) {
-      appState.setPreference('sidebarFooterMode', footerModeSelect.getValue() as SidebarFooterMode);
-    }
-  };
-
   const handleConfirm = () => {
     cleanupRecorder();
-    save();
     closeModal();
     modal.classList.remove('modal-wide');
     btnConfirm.textContent = 'Create';
@@ -861,8 +824,15 @@ export function showPreferencesModal(): void {
 
   const handleCancel = () => {
     cleanupRecorder();
-    if (previewedThemeId !== originalThemeId) {
-      previewTheme(originalThemeId);
+    const debugModeWasChanged = appState.preferences.debugMode !== snapshot.debugMode;
+    for (const key of Object.keys(snapshot) as (keyof Preferences)[]) {
+      if (JSON.stringify(appState.preferences[key]) !== JSON.stringify(snapshot[key])) {
+        appState.setPreference(key, snapshot[key] as never);
+      }
+    }
+    // setPreference doesn't rebuild the native menu — only the change listener does.
+    if (debugModeWasChanged) {
+      window.vibeyard.menu.rebuild(snapshot.debugMode);
     }
     closeModal();
     modal.classList.remove('modal-wide');
