@@ -170,7 +170,12 @@ export interface Preferences {
   keybindings?: Record<string, string>;
   readinessExcludedProviders?: ProviderId[];
   sidebarViews?: {
-    configSections: boolean;
+    /** @deprecated Migrated to mcpServers/agents/skills/commands. Read only for one-shot migration on load. */
+    configSections?: boolean;
+    mcpServers: boolean;
+    agents: boolean;
+    skills: boolean;
+    commands: boolean;
     gitPanel: boolean;
     sessionHistory: boolean;
     costFooter: boolean;
