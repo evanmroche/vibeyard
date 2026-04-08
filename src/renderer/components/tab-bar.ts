@@ -14,6 +14,25 @@ import { openInspector, isInspectorOpen, getInspectedSessionId, closeInspector }
 import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAvailabilitySnapshot, getProviderCapabilities } from '../provider-availability.js';
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 
+/**
+ * Pure helper: maps `Preferences.topbarItems` into a
+ * `{ elementId -> shouldShow }` record. Missing keys default to visible.
+ * Exported for unit testing; see tab-bar.test.ts.
+ */
+export function computeTopbarVisibility(
+  items: import('../../shared/types.js').Preferences['topbarItems'] | undefined,
+): Record<string, boolean> {
+  return {
+    'git-status': items?.gitStatus ?? true,
+    'btn-help': items?.help ?? true,
+    'btn-usage-stats': items?.usageStats ?? true,
+    'btn-toggle-terminal': items?.toggleTerminal ?? true,
+    'btn-add-mcp-inspector': items?.mcpInspector ?? true,
+    'btn-toggle-swarm': items?.toggleSwarm ?? true,
+    'btn-add-session': items?.newSession ?? true,
+  };
+}
+
 const tabListEl = document.getElementById('tab-list')!;
 const gitStatusEl = document.getElementById('git-status')!;
 const btnAddSession = document.getElementById('btn-add-session')!;
