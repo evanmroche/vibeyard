@@ -2,13 +2,14 @@ import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron';
 import * as path from 'path';
 import { registerIpcHandlers, resetHookWatcher } from './ipc-handlers';
 import { killAllPtys } from './pty-manager';
-import { flushState, loadState } from './store';
+import { flushState, loadState, saveStateSync } from './store';
 import { createAppMenu } from './menu';
 import { restartAndResync } from './hook-status';
 import { initProviders, getAllProviders } from './providers/registry';
 import { initAutoUpdater } from './auto-updater';
 import { stopGitWatcher } from './git-watcher';
 import { checkPythonAvailable } from './prerequisites';
+import { closeSessionWorktree } from './worktree-manager';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -128,7 +129,54 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', () => {
+let quitInProgress = false;
+
+/**
+ * Close every persisted session worktree sequentially; clear fields on
+ * merged/skipped, preserve on conflict so the user can resume next launch.
+ */
+async function closeAllSessionWorktreesOnQuit(): Promise<void> {
+  const state = loadState();
+  let mutated = false;
+
+  for (const project of state.projects) {
+    for (const session of project.sessions) {
+      if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
+        continue;
+      }
+      try {
+        const result = await closeSessionWorktree(
+          project.path,
+          session.worktreePath,
+          session.worktreeBranch,
+          session.worktreeBaseBranch,
+          session.name,
+        );
+        if (result.status === 'merged' || result.status === 'skipped') {
+          console.info(`[worktree] ${session.name}: ${result.reason}`);
+          delete session.worktreePath;
+          delete session.worktreeBranch;
+          delete session.worktreeBaseBranch;
+          mutated = true;
+        } else {
+          console.warn(`[worktree] ${session.name}: preserved — ${result.reason}`);
+        }
+      } catch (err) {
+        console.warn(`[worktree] ${session.name}: close failed:`, err);
+      }
+    }
+  }
+
+  if (mutated) {
+    saveStateSync(state);
+  }
+}
+
+app.on('before-quit', async (event) => {
+  if (quitInProgress) return; // second entry — let Electron actually exit
+  event.preventDefault();
+  quitInProgress = true;
+
   flushState();
   const win = BrowserWindow.getAllWindows()[0];
   if (win && !win.isDestroyed()) {
@@ -136,10 +184,14 @@ app.on('before-quit', () => {
   }
   killAllPtys();
   stopGitWatcher();
-  // Cleanup all providers
+
+  await closeAllSessionWorktreesOnQuit();
+
   for (const provider of getAllProviders()) {
     provider.cleanup();
   }
+
+  app.quit();
 });
 
 app.on('window-all-closed', () => {
