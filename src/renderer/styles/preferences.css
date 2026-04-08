@@ -334,7 +334,7 @@
 
 .shortcut-key-btn.recording {
   border-color: var(--accent);
-  background: rgba(233, 69, 96, 0.1);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   animation: pulse 1s ease-in-out infinite;
 }

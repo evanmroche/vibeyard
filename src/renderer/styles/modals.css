@@ -418,7 +418,7 @@
 }
 
 .scope-badge.project {
-  background: rgba(233, 69, 96, 0.15);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--accent);
 }
 
