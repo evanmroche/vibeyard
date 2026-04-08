@@ -96,12 +96,12 @@ export function formatTimeRemaining(endsAtIso: string, now: Date = new Date()): 
   return `${minutes}m`;
 }
 
-/** Render a fixed-width ASCII progress bar, e.g. "[████░░░░░░]". */
+/** Render a fixed-width ASCII progress bar, e.g. "[====------]". Matches the context tracker style. */
 export function renderProgressBar(pct: number, width: number = 10): string {
   const clamped = Math.max(0, Math.min(100, pct));
   const filled = Math.round((clamped / 100) * width);
   const empty = width - filled;
-  return '[' + '█'.repeat(filled) + '░'.repeat(empty) + ']';
+  return '[' + '='.repeat(filled) + '-'.repeat(empty) + ']';
 }
 
 /** @internal Test-only: reset all module state. */
