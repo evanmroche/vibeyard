@@ -31,6 +31,10 @@ const manualOverride = new Map<string, string>();
 let worktreePollCounter = 0;
 let unwatchGitChanged: (() => void) | null = null;
 
+function cacheKeyFor(projectId: string, gitPath: string): string {
+  return `${projectId}:${gitPath}`;
+}
+
 async function refreshWorktrees(projectId: string, projectPath: string): Promise<void> {
   try {
     const worktrees = await window.vibeyard.git.getWorktrees(projectPath) as GitWorktree[];
@@ -103,11 +107,9 @@ async function poll(): Promise<void> {
     // Query git status using the resolved worktree path
     const gitPath = getActiveGitPath(project.id);
     const status = await window.vibeyard.git.getStatus(gitPath) as GitStatus;
-    const cacheKey = `${project.id}:${gitPath}`;
+    const cacheKey = cacheKeyFor(project.id, gitPath);
     const prev = cache.get(cacheKey);
     cache.set(cacheKey, status);
-    // Also set by projectId for backward compatibility
-    cache.set(project.id, status);
 
     if (!prev || JSON.stringify(prev) !== JSON.stringify(status)) {
       for (const cb of listeners) cb(project.id, status);
@@ -120,7 +122,9 @@ async function poll(): Promise<void> {
 }
 
 export function getGitStatus(projectId: string): GitStatus | null {
-  return cache.get(projectId) ?? null;
+  // Keyed per-gitPath so session switches return the active worktree's
+  // status instead of whichever session happened to poll most recently.
+  return cache.get(cacheKeyFor(projectId, getActiveGitPath(projectId))) ?? null;
 }
 
 export function getWorktrees(projectId: string): GitWorktree[] | null {
