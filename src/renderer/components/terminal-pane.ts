@@ -40,7 +40,25 @@ interface TerminalInstance {
 }
 
 const instances = new Map<string, TerminalInstance>();
+/**
+ * Auxiliary terminals (project shells, remote session terminals) that aren't keyed by
+ * session id but still need theme propagation. Registered/unregistered by their owners.
+ */
+const auxTerminals = new Set<Terminal>();
 let focusedSessionId: string | null = null;
+
+export function registerAuxTerminal(terminal: Terminal): void {
+  auxTerminals.add(terminal);
+}
+
+export function unregisterAuxTerminal(terminal: Terminal): void {
+  auxTerminals.delete(terminal);
+}
+
+/** Returns the active theme's xterm palette, falling back to the default theme. */
+export function getActiveXtermTheme(): ITheme {
+  return THEMES[appState.preferences.theme ?? DEFAULT_THEME_ID].xterm;
+}
 
 export function createTerminalPane(
   sessionId: string,
@@ -80,9 +98,8 @@ export function createTerminalPane(
   statusBar.appendChild(costDisplay);
   element.appendChild(statusBar);
 
-  const activeThemeId = appState.preferences.theme ?? DEFAULT_THEME_ID;
   const terminal = new Terminal({
-    theme: THEMES[activeThemeId].xterm,
+    theme: getActiveXtermTheme(),
     fontSize: 14,
     fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace",
     cursorBlink: true,
@@ -179,6 +196,9 @@ export function getAllInstances(): Map<string, TerminalInstance> {
 export function updateAllTerminalThemes(xtermTheme: ITheme): void {
   for (const instance of instances.values()) {
     instance.terminal.options.theme = xtermTheme;
+  }
+  for (const terminal of auxTerminals) {
+    terminal.options.theme = xtermTheme;
   }
 }
 

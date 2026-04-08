@@ -3,7 +3,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
 import { appState } from '../state.js';
-import { fitAllVisible } from './terminal-pane.js';
+import {
+  fitAllVisible,
+  getActiveXtermTheme,
+  registerAuxTerminal,
+  unregisterAuxTerminal,
+} from './terminal-pane.js';
 import { destroySearchBar, hideSearchBar } from './search-bar.js';
 import { shortcutManager, displayKeys } from '../shortcuts.js';
 import { attachClipboardCopyHandler } from './terminal-utils.js';
@@ -41,25 +46,13 @@ function ensureShell(projectId: string, projectPath: string): ShellTerminalInsta
   element.style.position = 'relative';
 
   const terminal = new Terminal({
-    theme: {
-      background: '#000000',
-      foreground: '#e0e0e0',
-      cursor: '#e94560',
-      selectionBackground: '#ff6b85a6',
-      black: '#000000',
-      red: '#e94560',
-      green: '#0f9b58',
-      yellow: '#f4b400',
-      blue: '#4285f4',
-      magenta: '#ab47bc',
-      cyan: '#00acc1',
-      white: '#e0e0e0',
-    },
+    theme: getActiveXtermTheme(),
     fontSize: 14,
     fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace",
     cursorBlink: true,
     allowProposedApi: true,
   });
+  registerAuxTerminal(terminal);
 
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
@@ -228,6 +221,7 @@ function destroyShell(projectId: string): void {
   if (!instance) return;
   destroySearchBar(instance.sessionId);
   window.vibeyard.pty.kill(instance.sessionId);
+  unregisterAuxTerminal(instance.terminal);
   instance.terminal.dispose();
   instance.element.remove();
   shells.delete(projectId);
