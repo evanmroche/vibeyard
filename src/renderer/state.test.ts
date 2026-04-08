@@ -569,6 +569,15 @@ describe('removeSession()', () => {
     expect(removedCb).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id, sessionId: session.id }));
     expect(changedCb).toHaveBeenCalled();
   });
+
+  it('includes providerId on the session-removed payload so worktree close can route to the right provider', () => {
+    const removedCb = vi.fn();
+    const project = addProject();
+    const session = appState.addSession(project.id, 'S1')!;
+    appState.on('session-removed', removedCb);
+    appState.removeSession(project.id, session.id);
+    expect(removedCb).toHaveBeenCalledWith(expect.objectContaining({ providerId: session.providerId }));
+  });
 });
 
 describe('setActiveSession()', () => {

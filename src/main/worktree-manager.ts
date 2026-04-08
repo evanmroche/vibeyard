@@ -1,7 +1,8 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+import { getProvider } from './providers/registry';
 
 export type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
 
@@ -162,6 +163,7 @@ export async function closeSessionWorktree(
   branchName: string,
   baseBranch: string,
   sessionName: string,
+  providerId: ProviderId = 'claude',
 ): Promise<WorktreeCloseResult> {
   // 1. Worktree gone? Clean up any orphan branch and skip.
   if (!fs.existsSync(worktreePath)) {
@@ -208,6 +210,7 @@ export async function closeSessionWorktree(
   }
 
   if (commitsAhead === 0) {
+    relocateProviderSessionFiles(providerId, worktreePath, projectPath);
     await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
     await tryGit(projectPath, ['branch', '-D', branchName]);
     return { status: 'merged', reason: 'no changes' };
@@ -299,6 +302,7 @@ export async function closeSessionWorktree(
   }
 
   // 6. Prune worktree and branch
+  relocateProviderSessionFiles(providerId, worktreePath, projectPath);
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);
 
@@ -306,4 +310,18 @@ export async function closeSessionWorktree(
     status: 'merged',
     reason: `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`,
   };
+}
+
+/**
+ * Ask the provider to relocate any CLI session files from the worktree's cwd
+ * to the project root's cwd, so resume-from-history can find them after the
+ * worktree is pruned. Best-effort and provider-optional.
+ */
+function relocateProviderSessionFiles(providerId: ProviderId, fromCwd: string, toCwd: string): void {
+  try {
+    const provider = getProvider(providerId);
+    provider.relocateSessionFiles?.(fromCwd, toCwd);
+  } catch (err) {
+    console.warn('[worktree] relocateSessionFiles failed:', err);
+  }
 }

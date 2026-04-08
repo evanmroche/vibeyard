@@ -151,6 +151,7 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
           session.worktreeBranch,
           session.worktreeBaseBranch,
           session.name,
+          session.providerId ?? 'claude',
         );
         if (result.status === 'merged' || result.status === 'skipped') {
           console.info(`[worktree] ${session.name}: ${result.reason}`);

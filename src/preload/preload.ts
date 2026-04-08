@@ -220,8 +220,8 @@ const api: VibeyardApi = {
   worktree: {
     create: (projectPath: string, sessionId: string, sessionName: string) =>
       ipcRenderer.invoke('worktree:create', projectPath, sessionId, sessionName),
-    close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string) =>
-      ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName),
+    close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string) =>
+      ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName, providerId),
     reveal: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
   },

@@ -100,7 +100,7 @@ export function spawnPty(
 
   const provider = getProvider(providerId);
   const env = provider.buildEnv(sessionId, { ...process.env } as Record<string, string>);
-  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt });
+  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd });
   const shell = provider.resolveBinaryPath();
 
   const ptyProcess = pty.spawn(shell, args, {
