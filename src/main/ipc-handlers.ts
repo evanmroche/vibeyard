@@ -307,8 +307,8 @@ export function registerIpcHandlers(): void {
     createSessionWorktree(projectPath, sessionId, sessionName)
   );
 
-  ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude') =>
-    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId)
+  ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
+    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
   );
 
   ipcMain.handle('worktree:reveal', (_event, projectPath: string, worktreePath: string) => {

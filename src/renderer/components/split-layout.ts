@@ -5,6 +5,7 @@ import {
   completeMerge as completeMergeTracker,
 } from '../worktree-merge-tracker.js';
 import { isUnread, onChange as onUnreadChange } from '../session-unread.js';
+import { getStatus as getSessionStatus } from '../session-activity.js';
 import {
   createTerminalPane,
   attachToContainer,
@@ -184,6 +185,12 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     providerId?: import('../../shared/types').ProviderId;
   };
   const { sessionId } = payload;
+
+  // Capture activity status BEFORE destroyTerminal — destroyTerminal calls
+  // session-activity.removeSession() which clears it. Used downstream to bail
+  // out of the silent auto-commit when the agent was mid-turn.
+  const agentWasRunning = getSessionStatus(sessionId) === 'working';
+
   if (getFileReaderInstance(sessionId)) {
     destroyFileReaderPane(sessionId);
   } else if (getFileViewerInstance(sessionId)) {
@@ -215,6 +222,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         payload.worktreeBaseBranch,
         sessionName,
         payload.providerId ?? 'claude',
+        agentWasRunning,
       );
       if (result.status === 'preserved') {
         const record: PreservedWorktreeRecord = {

@@ -273,4 +273,47 @@ describe('closeSessionWorktree', () => {
     expect(result.status).toBe('preserved');
     expect(result.reason).toContain('auto-commit');
   });
+
+  it('preserves the worktree when the agent was running with uncommitted changes', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M file.ts\n'); // status --porcelain (dirty)
+
+    const result = await closeSessionWorktree(
+      '/repo',
+      wt,
+      'vibeyard/abc',
+      'main',
+      'test',
+      'claude',
+      true,
+    );
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('agent was still running');
+    expect(result.worktreePath).toBe(wt);
+
+    // Bail-out happens before auto-commit — only the status check should run.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toEqual(['status', '--porcelain']);
+  });
+
+  it('does not trigger the agent-running bail-out when the worktree is clean', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');         // status --porcelain (clean)
+    queueResponse(null, '0\n');      // rev-list --count
+    queueResponse(null, '');         // worktree remove
+    queueResponse(null, '');         // branch -D
+
+    const result = await closeSessionWorktree(
+      '/repo',
+      wt,
+      'vibeyard/abc',
+      'main',
+      'test',
+      'claude',
+      true,
+    );
+    // agentWasRunning alone is not enough — only fires alongside dirty state.
+    expect(result.status).toBe('merged');
+    expect(result.reason).toBe('no changes');
+  });
 });

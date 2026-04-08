@@ -156,6 +156,10 @@ export async function createSessionWorktree(
  * both the worktree and the branch. If a merge conflict can't be
  * auto-resolved or the base branch can't be safely advanced, the worktree is
  * preserved on disk and a reason is returned.
+ *
+ * If `agentWasRunning` is true and the worktree has uncommitted changes,
+ * the worktree is preserved without auto-committing so the user can review
+ * mid-turn agent edits before they get merged.
  */
 export async function closeSessionWorktree(
   projectPath: string,
@@ -164,6 +168,7 @@ export async function closeSessionWorktree(
   baseBranch: string,
   sessionName: string,
   providerId: ProviderId = 'claude',
+  agentWasRunning = false,
 ): Promise<WorktreeCloseResult> {
   // 1. Worktree gone? Clean up any orphan branch and skip.
   if (!fs.existsSync(worktreePath)) {
@@ -171,24 +176,50 @@ export async function closeSessionWorktree(
     return { status: 'skipped', reason: 'worktree already gone' };
   }
 
-  // 2. Auto-commit any uncommitted changes
+  // 2. Inspect dirty state (separated from auto-commit so the agent-running
+  // gate below can short-circuit before any writes touch the worktree).
+  let hasUncommittedChanges = false;
   try {
     const { stdout } = await runGit(worktreePath, ['status', '--porcelain']);
-    if (stdout.trim().length > 0) {
+    hasUncommittedChanges = stdout.trim().length > 0;
+  } catch (err) {
+    console.warn('[worktree] status check failed:', err);
+    return {
+      status: 'preserved',
+      reason: 'could not read worktree status',
+      worktreePath,
+    };
+  }
+
+  // If the agent was still running when the tab closed and there are
+  // uncommitted changes, bail out before auto-committing so the user can
+  // review WIP. The topbar warning indicator surfaces this via
+  // appState.preservedWorktrees.
+  if (agentWasRunning && hasUncommittedChanges) {
+    return {
+      status: 'preserved',
+      reason: 'agent was still running with uncommitted changes — review before merging',
+      worktreePath,
+    };
+  }
+
+  // Otherwise, auto-commit any uncommitted changes
+  if (hasUncommittedChanges) {
+    try {
       await runGit(worktreePath, ['add', '-A']);
       await runGit(worktreePath, [
         'commit',
         '-m',
         `[vibeyard] Session: ${sessionName}`,
       ]);
+    } catch (err) {
+      console.warn('[worktree] auto-commit failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not auto-commit session changes',
+        worktreePath,
+      };
     }
-  } catch (err) {
-    console.warn('[worktree] auto-commit failed:', err);
-    return {
-      status: 'preserved',
-      reason: 'could not auto-commit session changes',
-      worktreePath,
-    };
   }
 
   // 3. Count commits ahead of base. If none, just prune.
