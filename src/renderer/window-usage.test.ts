@@ -99,24 +99,24 @@ describe('formatTimeRemaining', () => {
 
 describe('renderProgressBar', () => {
   it('renders an empty bar at 0%', () => {
-    expect(renderProgressBar(0)).toBe('[' + '░'.repeat(10) + ']');
+    expect(renderProgressBar(0)).toBe('[' + '-'.repeat(10) + ']');
   });
 
   it('renders a full bar at 100%', () => {
-    expect(renderProgressBar(100)).toBe('[' + '█'.repeat(10) + ']');
+    expect(renderProgressBar(100)).toBe('[' + '='.repeat(10) + ']');
   });
 
   it('renders a half-full bar at 50%', () => {
-    expect(renderProgressBar(50)).toBe('[' + '█'.repeat(5) + '░'.repeat(5) + ']');
+    expect(renderProgressBar(50)).toBe('[' + '='.repeat(5) + '-'.repeat(5) + ']');
   });
 
   it('honors a custom width', () => {
-    expect(renderProgressBar(50, 4)).toBe('[██░░]');
+    expect(renderProgressBar(50, 4)).toBe('[==--]');
   });
 
   it('clamps out-of-range values', () => {
-    expect(renderProgressBar(-10)).toBe('[' + '░'.repeat(10) + ']');
-    expect(renderProgressBar(150)).toBe('[' + '█'.repeat(10) + ']');
+    expect(renderProgressBar(-10)).toBe('[' + '-'.repeat(10) + ']');
+    expect(renderProgressBar(150)).toBe('[' + '='.repeat(10) + ']');
   });
 });
 
