@@ -504,6 +504,74 @@ describe('addDiffViewerSession()', () => {
   });
 });
 
+describe('addConflictFixSession()', () => {
+  function fixRecord(projectId: string, overrides: Record<string, unknown> = {}) {
+    return {
+      sessionId: 'orig-session',
+      projectId,
+      sessionName: 'feature work',
+      worktreePath: '/proj/.vibeyard-worktrees/orig-session',
+      branchName: 'vibeyard/orig-session-feature',
+      baseBranch: 'main',
+      reason: 'unresolvable merge conflict in src/foo.ts',
+      preservedAt: '2026-04-09T12:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('creates a session adopting the preserved worktree fields', () => {
+    const project = addProject();
+    const session = appState.addConflictFixSession(fixRecord(project.id))!;
+    expect(session).toBeDefined();
+    expect(session.worktreePath).toBe('/proj/.vibeyard-worktrees/orig-session');
+    expect(session.worktreeBranch).toBe('vibeyard/orig-session-feature');
+    expect(session.worktreeBaseBranch).toBe('main');
+  });
+
+  it('names the session "Fix: {originalName}"', () => {
+    const project = addProject();
+    const session = appState.addConflictFixSession(fixRecord(project.id))!;
+    expect(session.name).toBe('Fix: feature work');
+  });
+
+  it('uses the default provider', () => {
+    const project = addProject();
+    appState.preferences.defaultProvider = 'codex';
+    const session = appState.addConflictFixSession(fixRecord(project.id))!;
+    expect(session.providerId).toBe('codex');
+  });
+
+  it('falls back to claude when no default provider is set', () => {
+    const project = addProject();
+    delete appState.preferences.defaultProvider;
+    const session = appState.addConflictFixSession(fixRecord(project.id))!;
+    expect(session.providerId).toBe('claude');
+  });
+
+  it('commits the session to the target project and makes it active', () => {
+    const project = addProject();
+    const session = appState.addConflictFixSession(fixRecord(project.id))!;
+    const reread = appState.projects.find(p => p.id === project.id)!;
+    expect(reread.sessions).toContainEqual(session);
+    expect(reread.activeSessionId).toBe(session.id);
+  });
+
+  it('emits session-added and session-changed', () => {
+    const project = addProject();
+    const addedCb = vi.fn();
+    const changedCb = vi.fn();
+    appState.on('session-added', addedCb);
+    appState.on('session-changed', changedCb);
+    appState.addConflictFixSession(fixRecord(project.id));
+    expect(addedCb).toHaveBeenCalledTimes(1);
+    expect(changedCb).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns undefined when the target project does not exist', () => {
+    expect(appState.addConflictFixSession(fixRecord('nonexistent'))).toBeUndefined();
+  });
+});
+
 describe('addFileReaderSession()', () => {
   it('creates a file-reader session', () => {
     const project = addProject();

@@ -9,6 +9,7 @@ import type {
   CostInfo,
   ContextWindowInfo,
   InitialContextSnapshot,
+  PreservedWorktreeRecord,
   ReadinessResult,
 } from '../shared/types.js';
 import {
@@ -22,6 +23,7 @@ import { migrateLoadedState, restoreSessionRuntime } from './state/migrations.js
 import {
   addSessionImpl,
   addPlanSessionImpl,
+  addConflictFixSessionImpl,
   addDiffViewerSessionImpl,
   addRemoteSessionImpl,
   addBrowserTabSessionImpl,
@@ -330,6 +332,10 @@ class AppState {
 
   addPlanSession(projectId: string, name: string): SessionRecord | undefined {
     return addPlanSessionImpl(this, projectId, name);
+  }
+
+  addConflictFixSession(record: PreservedWorktreeRecord): SessionRecord | undefined {
+    return addConflictFixSessionImpl(this, record);
   }
 
   addDiffViewerSession(projectId: string, filePath: string, area: string, worktreePath?: string): SessionRecord | undefined {

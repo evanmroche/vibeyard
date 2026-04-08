@@ -6,6 +6,7 @@ import {
   hasInFlight,
   type InFlightMerge,
 } from '../worktree-merge-tracker.js';
+import { launchConflictFix } from './worktree-fix-launcher.js';
 
 /**
  * Topbar indicator that surfaces in-flight worktree merges and preserved
@@ -19,8 +20,9 @@ import {
  * - Spinning glyph when one or more merges are in flight (no conflicts).
  * - Red warning glyph if any preserved conflict exists.
  * - Click → dropdown grouped by "In progress" / "Conflicts". Conflict rows
- *   are clickable: click reveals the worktree directory in Finder via the
- *   `worktree.reveal` IPC. A small × on each conflict row dismisses it.
+ *   are clickable: click launches a fix-mode CLI session rooted in the
+ *   preserved worktree via launchConflictFix. A small × on each conflict
+ *   row dismisses it without launching anything.
  */
 
 const SPINNER_GLYPH = '\u25D0'; // ◐
@@ -163,9 +165,8 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
   row.appendChild(pathEl);
 
   row.addEventListener('click', () => {
-    const project = appState.projects.find(p => p.id === entry.projectId);
-    if (!project) return;
-    void window.vibeyard.worktree.reveal(project.path, entry.worktreePath);
+    launchConflictFix(entry);
+    closeDropdown();
   });
 
   return row;

@@ -1,4 +1,4 @@
-import type { ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
+import type { PreservedWorktreeRecord, ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
 import type { StateContext } from './defaults.js';
 
@@ -50,6 +50,33 @@ export function addSessionImpl(
     ...(effectiveArgs ? { args: effectiveArgs } : {}),
     cliSessionId: null,
     createdAt: new Date().toISOString(),
+  };
+  commitNewSession(ctx, project, session, true);
+  return session;
+}
+
+/**
+ * Adopts an existing preserved worktree by pre-setting worktreePath/Branch on
+ * the session record before commit. This is load-bearing: split-layout.ts
+ * reads session.worktreePath synchronously to skip the auto-create-worktree
+ * branch in its `session-added` handler.
+ */
+export function addConflictFixSessionImpl(
+  ctx: StateContext,
+  record: PreservedWorktreeRecord,
+): SessionRecord | undefined {
+  const project = ctx.state.projects.find((p) => p.id === record.projectId);
+  if (!project) return undefined;
+
+  const session: SessionRecord = {
+    id: crypto.randomUUID(),
+    name: `Fix: ${record.sessionName}`,
+    providerId: ctx.state.preferences.defaultProvider ?? 'claude',
+    cliSessionId: null,
+    createdAt: new Date().toISOString(),
+    worktreePath: record.worktreePath,
+    worktreeBranch: record.branchName,
+    worktreeBaseBranch: record.baseBranch,
   };
   commitNewSession(ctx, project, session, true);
   return session;
