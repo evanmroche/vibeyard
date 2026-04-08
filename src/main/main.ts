@@ -9,6 +9,7 @@ import { initProviders, getAllProviders } from './providers/registry';
 import { initAutoUpdater } from './auto-updater';
 import { stopGitWatcher } from './git-watcher';
 import { closeSessionWorktree } from './worktree-manager';
+import { checkPythonAvailable } from './prerequisites';
 
 let mainWindow: BrowserWindow | null = null;
 
