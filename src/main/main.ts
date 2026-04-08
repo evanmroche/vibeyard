@@ -8,8 +8,8 @@ import { restartAndResync } from './hook-status';
 import { initProviders, getAllProviders } from './providers/registry';
 import { initAutoUpdater } from './auto-updater';
 import { stopGitWatcher } from './git-watcher';
-import { checkPythonAvailable } from './prerequisites';
 import { closeSessionWorktree } from './worktree-manager';
+import { checkPythonAvailable } from './prerequisites';
 
 let mainWindow: BrowserWindow | null = null;
 

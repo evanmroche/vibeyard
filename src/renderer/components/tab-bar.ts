@@ -54,7 +54,13 @@ export function initTabBar(): void {
     }
     render();
   });
-  appState.on('session-changed', render);
+  appState.on('session-changed', () => {
+    render();
+    // Re-render the top-bar git indicator so the branch label reflects the
+    // newly-active session's worktree immediately (a fresh poll follows
+    // asynchronously and will update counts once it returns).
+    renderGitStatus();
+  });
   appState.on('layout-changed', render);
   onShareChange(render);
 
