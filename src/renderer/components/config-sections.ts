@@ -3,12 +3,14 @@ import { showMcpAddModal } from './mcp-add-modal.js';
 import type { ProviderConfig, ProviderId, McpServer, Agent, Skill, Command } from '../types.js';
 
 const collapsed: Record<string, boolean> = {};
+type ConfigSectionId = 'mcp' | 'agents' | 'skills' | 'commands';
+const sectionEls: Partial<Record<ConfigSectionId, HTMLElement>> = {};
 
 function scopeBadge(scope: 'user' | 'project'): string {
   return `<span class="scope-badge ${scope}">${scope}</span>`;
 }
 
-function renderSection(id: string, title: string, items: HTMLElement[], count: number, onAdd?: () => void): HTMLElement {
+function renderSection(id: ConfigSectionId, title: string, items: HTMLElement[], count: number, onAdd?: () => void): HTMLElement {
   const section = document.createElement('div');
   section.className = 'config-section';
 
@@ -115,10 +117,12 @@ function esc(s: string): string {
 }
 
 function applyVisibility(): void {
-  const container = document.getElementById('config-sections');
-  if (!container) return;
-  const visible = appState.preferences.sidebarViews?.configSections ?? true;
-  container.classList.toggle('hidden', !visible);
+  const views = appState.preferences.sidebarViews;
+  if (!views) return;
+  sectionEls.mcp?.classList.toggle('hidden', !views.mcpServers);
+  sectionEls.agents?.classList.toggle('hidden', !views.agents);
+  sectionEls.skills?.classList.toggle('hidden', !views.skills);
+  sectionEls.commands?.classList.toggle('hidden', !views.commands);
 }
 
 export function getConfigProviderId(): ProviderId {
@@ -134,22 +138,32 @@ export function getConfigProviderId(): ProviderId {
   return (recentCliSession?.providerId || 'claude') as ProviderId;
 }
 
+function clearSectionEls(): void {
+  sectionEls.mcp = undefined;
+  sectionEls.agents = undefined;
+  sectionEls.skills = undefined;
+  sectionEls.commands = undefined;
+}
+
 async function refresh(): Promise<void> {
   const container = document.getElementById('config-sections');
   if (!container) return;
 
-  applyVisibility();
-
   const project = appState.activeProject;
   if (!project) {
-    container.innerHTML = '';
+    container.replaceChildren();
+    clearSectionEls();
     return;
   }
 
   // Only show loading indicator on first render (when container is empty)
   const isFirstLoad = container.children.length === 0;
   if (isFirstLoad) {
-    container.innerHTML = '<div class="config-loading">Loading...</div>';
+    container.replaceChildren();
+    const loading = document.createElement('div');
+    loading.className = 'config-loading';
+    loading.textContent = 'Loading...';
+    container.appendChild(loading);
   }
 
   const providerId = getConfigProviderId();
@@ -157,42 +171,42 @@ async function refresh(): Promise<void> {
   try {
     config = await window.vibeyard.provider.getConfig(providerId, project.path);
   } catch {
-    container.innerHTML = '';
+    container.replaceChildren();
+    clearSectionEls();
     return;
   }
 
-  container.innerHTML = '';
+  container.replaceChildren();
+  clearSectionEls();
 
-  container.appendChild(renderSection(
-    'mcp',
-    'MCP Servers',
-    config.mcpServers.map(mcpItem),
-    config.mcpServers.length,
-    providerId === 'claude' ? () => showMcpAddModal(() => refresh()) : undefined,
-  ));
+  const sections: Array<{ key: ConfigSectionId; title: string; items: HTMLElement[]; count: number; onAdd?: () => void; skip?: boolean }> = [
+    {
+      key: 'mcp',
+      title: 'MCP Servers',
+      items: config.mcpServers.map(mcpItem),
+      count: config.mcpServers.length,
+      onAdd: providerId === 'claude' ? () => showMcpAddModal(() => refresh()) : undefined,
+    },
+    { key: 'agents', title: 'Agents', items: config.agents.map(agentItem), count: config.agents.length },
+    { key: 'skills', title: 'Skills', items: config.skills.map(skillItem), count: config.skills.length },
+    {
+      key: 'commands',
+      title: 'Commands',
+      items: config.commands.map(commandItem),
+      count: config.commands.length,
+      // Codex provider doesn't expose user slash commands
+      skip: providerId === 'codex',
+    },
+  ];
 
-  container.appendChild(renderSection(
-    'agents',
-    'Agents',
-    config.agents.map(agentItem),
-    config.agents.length,
-  ));
-
-  container.appendChild(renderSection(
-    'skills',
-    'Skills',
-    config.skills.map(skillItem),
-    config.skills.length,
-  ));
-
-  if (providerId !== 'codex') {
-    container.appendChild(renderSection(
-      'commands',
-      'Commands',
-      config.commands.map(commandItem),
-      config.commands.length,
-    ));
+  for (const s of sections) {
+    if (s.skip) continue;
+    const el = renderSection(s.key, s.title, s.items, s.count, s.onAdd);
+    sectionEls[s.key] = el;
+    container.appendChild(el);
   }
+
+  applyVisibility();
 }
 
 function watchActiveProject(): void {
