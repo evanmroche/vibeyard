@@ -176,6 +176,30 @@ export interface ProjectInsightsData {
   dismissed: string[];
 }
 
+/**
+ * A tab group ("workspace") within a project. Each group owns an ordered subset
+ * of the project's sessions and its own layout mode. When a group is active,
+ * its `layoutMode`, `splitDirection`, and `activeSessionId` are swapped into the
+ * project-level `layout` / `activeSessionId` fields so existing consumers keep
+ * working unchanged. See `state/layout.ts` and `state/groups.ts`.
+ *
+ * Invariant: every session ID in `project.sessions` belongs to exactly one
+ * group's `sessionIds` at all times.
+ */
+export interface SessionGroup {
+  id: string;
+  /** User-override name. When absent, a name is derived from group contents. */
+  name?: string;
+  /** Ordered list of session IDs belonging to this group. */
+  sessionIds: string[];
+  /** Layout mode for this group. */
+  layoutMode: 'tabs' | 'split' | 'swarm';
+  /** Split direction for this group. */
+  splitDirection: 'horizontal' | 'vertical';
+  /** Per-group last-active session (restored when the group is re-activated). */
+  activeSessionId: string | null;
+}
+
 export interface ProjectRecord {
   id: string;
   name: string;
@@ -187,6 +211,10 @@ export interface ProjectRecord {
     splitPanes: string[];
     splitDirection: 'horizontal' | 'vertical';
   };
+  /** Ordered list of tab groups. Always has length >= 1 after migration. */
+  groups: SessionGroup[];
+  /** Currently active group ID. Must reference one of `groups[i].id`. */
+  activeGroupId: string;
   sessionHistory?: ArchivedSession[];
   insights?: ProjectInsightsData;
   defaultArgs?: string;

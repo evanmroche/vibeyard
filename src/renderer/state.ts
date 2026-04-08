@@ -2,6 +2,7 @@ import type { VibeyardApi } from './types.js';
 import type {
   SessionRecord,
   ProjectRecord,
+  SessionGroup,
   Preferences,
   PersistedState,
   ArchivedSession,
@@ -55,8 +56,16 @@ import {
   gotoSessionImpl,
   reorderSessionImpl,
 } from './state/layout.js';
+import {
+  createDefaultGroup,
+  getActiveGroup,
+  findGroupBySession,
+  applyActiveGroupChange,
+  rebuildActiveSplitPanes,
+  deriveGroupName,
+} from './state/groups.js';
 
-export type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession } from '../shared/types.js';
+export type { SessionRecord, ProjectRecord, SessionGroup, Preferences, PersistedState, ArchivedSession } from '../shared/types.js';
 export { MAX_SESSION_NAME_LENGTH } from './state/defaults.js';
 
 declare global {
@@ -190,6 +199,18 @@ class AppState {
     return project.sessions.find((s) => s.id === project.activeSessionId);
   }
 
+  /**
+   * Return the currently active group for the given project (or active project
+   * if omitted). Falls back to the first group if `activeGroupId` is stale.
+   */
+  getActiveGroup(projectId?: string): SessionGroup | undefined {
+    const project = projectId
+      ? this.state.projects.find((p) => p.id === projectId)
+      : this.activeProject;
+    if (!project || !project.groups || project.groups.length === 0) return undefined;
+    return getActiveGroup(project);
+  }
+
   get sidebarWidth(): number | undefined {
     return this.state.sidebarWidth;
   }
@@ -292,6 +313,8 @@ class AppState {
   }
 
   addProject(name: string, path: string): ProjectRecord {
+    // Create the project first so it consumes the first UUID from the
+    // crypto sequence (important for deterministic test ordering).
     const project: ProjectRecord = {
       id: crypto.randomUUID(),
       name,
@@ -299,7 +322,12 @@ class AppState {
       sessions: [],
       activeSessionId: null,
       layout: { mode: 'swarm', splitPanes: [], splitDirection: 'horizontal' },
+      groups: [],
+      activeGroupId: '',
     };
+    const defaultGroup = createDefaultGroup('swarm');
+    project.groups.push(defaultGroup);
+    project.activeGroupId = defaultGroup.id;
     this.state.projects.push(project);
     this.state.activeProjectId = project.id;
     this.persist();
@@ -484,6 +512,155 @@ class AppState {
 
   reorderSession(projectId: string, sessionId: string, toIndex: number): void {
     reorderSessionImpl(this, projectId, sessionId, toIndex);
+  }
+
+  // --- Tab groups (workspaces) ---
+
+  /** Derive the display name for a group (user override wins, else derived from contents). */
+  deriveGroupName(projectId: string, groupId: string): string {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return '';
+    const group = project.groups.find((g) => g.id === groupId);
+    if (!group) return '';
+    return deriveGroupName(group, project.sessions);
+  }
+
+  /** Create a new empty group in the project and switch to it. */
+  addGroup(projectId: string): SessionGroup | undefined {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return undefined;
+    const group = createDefaultGroup();
+    project.groups.push(group);
+    // Switch into the new (empty) group
+    applyActiveGroupChange(project, group.id);
+    this.persist();
+    this.emit('group-added', { projectId, groupId: group.id });
+    this.emit('active-group-changed', { projectId, groupId: group.id });
+    this.emit('layout-changed');
+    this.emit('session-changed');
+    return group;
+  }
+
+  /** Switch the active group for a project. */
+  setActiveGroup(projectId: string, groupId: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    if (project.activeGroupId === groupId) return;
+    if (!project.groups.some((g) => g.id === groupId)) return;
+    applyActiveGroupChange(project, groupId);
+    if (project.activeSessionId) this.pushNav(project.activeSessionId);
+    this.persist();
+    this.emit('active-group-changed', { projectId, groupId });
+    this.emit('layout-changed');
+    this.emit('session-changed');
+  }
+
+  /**
+   * Remove a group. Refuses if it's the only group. Closes every session
+   * contained in the group via `removeSession`. Callers should confirm with
+   * the user before invoking on a non-empty group.
+   */
+  removeGroup(projectId: string, groupId: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    if (project.groups.length <= 1) return;
+    const group = project.groups.find((g) => g.id === groupId);
+    if (!group) return;
+
+    // Switch off the target group BEFORE closing sessions so removeSession
+    // doesn't mutate the being-deleted group's activeSessionId mirror.
+    const wasActive = project.activeGroupId === groupId;
+    if (wasActive) {
+      const nextGroup = project.groups.find((g) => g.id !== groupId)!;
+      applyActiveGroupChange(project, nextGroup.id);
+    }
+
+    for (const sid of [...group.sessionIds]) {
+      this.removeSession(projectId, sid);
+    }
+
+    project.groups = project.groups.filter((g) => g.id !== groupId);
+    this.persist();
+    this.emit('group-removed', { projectId, groupId });
+    if (wasActive) {
+      this.emit('active-group-changed', { projectId, groupId: project.activeGroupId });
+      this.emit('layout-changed');
+      this.emit('session-changed');
+    }
+  }
+
+  /** Set the user-override name on a group (empty string clears it). */
+  renameGroup(projectId: string, groupId: string, name: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const group = project.groups.find((g) => g.id === groupId);
+    if (!group) return;
+    const trimmed = name.trim();
+    if (trimmed) {
+      group.name = trimmed.slice(0, MAX_SESSION_NAME_LENGTH);
+    } else {
+      delete group.name;
+    }
+    this.persist();
+    this.emit('group-renamed', { projectId, groupId });
+  }
+
+  /** Move a session from its current group into a different group. */
+  moveSessionToGroup(projectId: string, sessionId: string, targetGroupId: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const sourceGroup = findGroupBySession(project, sessionId);
+    const targetGroup = project.groups.find((g) => g.id === targetGroupId);
+    if (!sourceGroup || !targetGroup || sourceGroup.id === targetGroup.id) return;
+
+    sourceGroup.sessionIds = sourceGroup.sessionIds.filter((id) => id !== sessionId);
+    if (sourceGroup.activeSessionId === sessionId) {
+      sourceGroup.activeSessionId = sourceGroup.sessionIds[sourceGroup.sessionIds.length - 1] ?? null;
+    }
+    if (!targetGroup.sessionIds.includes(sessionId)) {
+      targetGroup.sessionIds.push(sessionId);
+    }
+    targetGroup.activeSessionId = sessionId;
+
+    // Keep project-level fields in sync with whichever group is currently active.
+    if (project.activeGroupId === sourceGroup.id) {
+      project.activeSessionId = sourceGroup.activeSessionId;
+      rebuildActiveSplitPanes(project);
+    } else if (project.activeGroupId === targetGroup.id) {
+      project.activeSessionId = sessionId;
+      rebuildActiveSplitPanes(project);
+    }
+
+    this.persist();
+    this.emit('session-moved', { projectId, sessionId, sourceGroupId: sourceGroup.id, targetGroupId });
+    this.emit('layout-changed');
+    this.emit('session-changed');
+  }
+
+  /** Move a session into a newly-created group and activate the new group. */
+  moveSessionToNewGroup(projectId: string, sessionId: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const sourceGroup = findGroupBySession(project, sessionId);
+    if (!sourceGroup) return;
+    // Refuse if moving would leave the only group empty.
+    if (project.groups.length === 1 && sourceGroup.sessionIds.length <= 1) return;
+
+    const newGroup = createDefaultGroup();
+    project.groups.push(newGroup);
+    this.emit('group-added', { projectId, groupId: newGroup.id });
+
+    this.moveSessionToGroup(projectId, sessionId, newGroup.id);
+    this.setActiveGroup(projectId, newGroup.id);
+  }
+
+  /** Cycle the active group by direction (+1 or -1). Wraps around. */
+  cycleGroup(direction: 1 | -1): void {
+    const project = this.activeProject;
+    if (!project || project.groups.length < 2) return;
+    const idx = project.groups.findIndex((g) => g.id === project.activeGroupId);
+    const next = (idx + direction + project.groups.length) % project.groups.length;
+    this.setActiveGroup(project.id, project.groups[next].id);
   }
 }
 

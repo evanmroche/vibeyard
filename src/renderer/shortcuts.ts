@@ -30,6 +30,8 @@ export const SHORTCUT_DEFAULTS: ShortcutDefault[] = [
   { id: 'goto-session-9', label: 'Go to Session 9', category: 'Sessions', defaultKeys: 'CmdOrCtrl+9' },
   { id: 'next-session', label: 'Next Session', category: 'Sessions', defaultKeys: 'CmdOrCtrl+Shift+]' },
   { id: 'prev-session', label: 'Previous Session', category: 'Sessions', defaultKeys: 'CmdOrCtrl+Shift+[' },
+  { id: 'next-group', label: 'Next Group', category: 'Sessions', defaultKeys: 'CmdOrCtrl+Alt+]' },
+  { id: 'prev-group', label: 'Previous Group', category: 'Sessions', defaultKeys: 'CmdOrCtrl+Alt+[' },
   { id: 'tab-back', label: 'Back (Tab History)', category: 'Sessions', defaultKeys: 'CmdOrCtrl+[' },
   { id: 'tab-forward', label: 'Forward (Tab History)', category: 'Sessions', defaultKeys: 'CmdOrCtrl+]' },
   { id: 'toggle-sidebar', label: 'Toggle Sidebar', category: 'Panels', defaultKeys: 'CmdOrCtrl+B' },
