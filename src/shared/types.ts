@@ -6,6 +6,8 @@ export type ProviderId = 'claude' | 'codex' | 'copilot' | 'gemini';
 export type PendingPromptTrigger = 'session-start' | 'first-output' | 'startup-arg';
 export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
 
+export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
+
 export interface CliProviderCapabilities {
   sessionResume: boolean;
   costTracking: boolean;
@@ -157,6 +159,8 @@ export interface ProjectRecord {
   terminalPanelHeight?: number;
   readiness?: ReadinessResult;
 }
+
+export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
 
 export type SidebarFooterMode = 'cost' | 'window' | 'off';
 
