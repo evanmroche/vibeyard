@@ -37,6 +37,8 @@ import type { InspectorEvent } from '../shared/types.js';
 import { getContext } from './session-context.js';
 import { initSessionInspector } from './components/session-inspector.js';
 import { loadProviderMetas } from './provider-availability.js';
+import { applyTheme, DEFAULT_THEME_ID } from './themes.js';
+import { updateAllTerminalThemes } from './components/terminal-pane.js';
 
 let isQuitting = false;
 window.vibeyard.app.onQuitting(() => {
@@ -197,6 +199,14 @@ async function main(): Promise<void> {
 
   // Load persisted state
   await appState.load();
+
+  // Apply the user's theme before any terminal spawns from restored sessions.
+  const applyCurrentTheme = () => {
+    const { theme, changed } = applyTheme(appState.preferences.theme ?? DEFAULT_THEME_ID);
+    if (changed) updateAllTerminalThemes(theme.xterm);
+  };
+  applyCurrentTheme();
+  appState.on('preferences-changed', applyCurrentTheme);
 
   // Auto-open new project modal when no projects exist
   if (appState.projects.length === 0) {
