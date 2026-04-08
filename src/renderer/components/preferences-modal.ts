@@ -3,7 +3,8 @@ import { closeModal } from './modal.js';
 import { createCustomSelect, type CustomSelectInstance } from './custom-select.js';
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
-import type { CliProviderMeta, ProviderId, SettingsValidationResult } from '../../shared/types.js';
+import type { CliProviderMeta, ProviderId, SettingsValidationResult, ThemeId } from '../../shared/types.js';
+import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
 
 
 const overlay = document.getElementById('modal-overlay')!;
@@ -13,7 +14,7 @@ const bodyEl = document.getElementById('modal-body')!;
 const btnCancel = document.getElementById('modal-cancel')!;
 const btnConfirm = document.getElementById('modal-confirm')!;
 
-type Section = 'general' | 'sidebar' | 'shortcuts' | 'setup' | 'about';
+type Section = 'general' | 'appearance' | 'sidebar' | 'shortcuts' | 'setup' | 'about';
 
 export function showPreferencesModal(): void {
   titleEl.textContent = 'Preferences';
@@ -30,6 +31,7 @@ export function showPreferencesModal(): void {
 
   const sections: { id: Section; label: string }[] = [
     { id: 'general', label: 'General' },
+    { id: 'appearance', label: 'Appearance' },
     { id: 'sidebar', label: 'Sidebar' },
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'setup', label: 'Setup' },
@@ -63,6 +65,7 @@ export function showPreferencesModal(): void {
   let autoTitleCheckbox: HTMLInputElement | null = null;
   let worktreePerSessionCheckbox: HTMLInputElement | null = null;
   let defaultProviderSelect: CustomSelectInstance | null = null;
+  let themeSelect: CustomSelectInstance | null = null;
   let debugModeCheckbox: HTMLInputElement | null = null;
   let sidebarCheckboxes: {
     mcpServers: HTMLInputElement;
@@ -222,6 +225,21 @@ export function showPreferencesModal(): void {
       worktreeRow.appendChild(worktreeLabel);
       worktreeRow.appendChild(worktreePerSessionCheckbox);
       content.appendChild(worktreeRow);
+
+    } else if (section === 'appearance') {
+      const themeRow = document.createElement('div');
+      themeRow.className = 'modal-toggle-field';
+
+      const themeLabel = document.createElement('label');
+      themeLabel.textContent = 'Theme';
+
+      const currentTheme = appState.preferences.theme ?? DEFAULT_THEME_ID;
+      const themeOptions = Object.values(THEMES).map(t => ({ value: t.id, label: t.label }));
+      themeSelect = createCustomSelect('pref-theme', themeOptions, currentTheme);
+
+      themeRow.appendChild(themeLabel);
+      themeRow.appendChild(themeSelect.element);
+      content.appendChild(themeRow);
 
     } else if (section === 'sidebar') {
       const views = appState.preferences.sidebarViews ?? {
@@ -726,6 +744,9 @@ export function showPreferencesModal(): void {
     if (defaultProviderSelect) {
       appState.setPreference('defaultProvider', defaultProviderSelect.getValue() as ProviderId);
     }
+    if (themeSelect) {
+      appState.setPreference('theme', themeSelect.getValue() as ThemeId);
+    }
     if (debugModeCheckbox && debugModeCheckbox.checked !== appState.preferences.debugMode) {
       appState.setPreference('debugMode', debugModeCheckbox.checked);
       window.vibeyard.menu.rebuild(debugModeCheckbox.checked);
@@ -778,6 +799,7 @@ export function showPreferencesModal(): void {
   (overlay as any)._cleanup = () => {
     cleanupRecorder();
     if (defaultProviderSelect) defaultProviderSelect.destroy();
+    if (themeSelect) themeSelect.destroy();
     btnConfirm.removeEventListener('click', handleConfirm);
     btnCancel.removeEventListener('click', handleCancel);
     document.removeEventListener('keydown', handleKeydown);

@@ -157,6 +157,8 @@ export interface ProjectRecord {
   readiness?: ReadinessResult;
 }
 
+export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
+
 export interface Preferences {
   soundOnSessionWaiting: boolean;
   notificationsDesktop: boolean;
@@ -166,6 +168,7 @@ export interface Preferences {
   autoTitleEnabled: boolean;
   worktreePerSession?: boolean;
   defaultProvider?: ProviderId;
+  theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;
   keybindings?: Record<string, string>;
   readinessExcludedProviders?: ProviderId[];
