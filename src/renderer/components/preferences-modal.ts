@@ -1,4 +1,5 @@
 import { appState } from '../state.js';
+import { defaultPreferences } from '../state/defaults.js';
 import { closeModal } from './modal.js';
 import { createCustomSelect, type CustomSelectInstance } from './custom-select.js';
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
@@ -312,15 +313,7 @@ export function showPreferencesModal(): void {
       content.appendChild(footerRow);
 
     } else if (section === 'topbar') {
-      const items = appState.preferences.topbarItems ?? {
-        gitStatus: true,
-        help: true,
-        usageStats: true,
-        toggleTerminal: true,
-        mcpInspector: true,
-        toggleSwarm: true,
-        newSession: true,
-      };
+      const items = appState.preferences.topbarItems ?? defaultPreferences.topbarItems!;
       const toggles: { key: keyof typeof items; label: string }[] = [
         { key: 'gitStatus', label: 'Git Status' },
         { key: 'help', label: 'Help' },
