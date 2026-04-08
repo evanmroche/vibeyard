@@ -185,6 +185,27 @@ describe('load()', () => {
     expect(views.readinessSection).toBe(true);
   });
 
+  it('fills in topbarItems defaults when missing entirely', async () => {
+    const persisted = {
+      version: 1,
+      projects: [],
+      activeProjectId: null,
+      preferences: { soundOnSessionWaiting: true },
+    };
+    mockLoad.mockResolvedValue(persisted);
+    await appState.load();
+    const items = appState.preferences.topbarItems!;
+    // All 7 keys must default to true so Preferences → Topbar save path
+    // can read each checkbox without a TypeError.
+    expect(items.gitStatus).toBe(true);
+    expect(items.help).toBe(true);
+    expect(items.usageStats).toBe(true);
+    expect(items.toggleTerminal).toBe(true);
+    expect(items.mcpInspector).toBe(true);
+    expect(items.toggleSwarm).toBe(true);
+    expect(items.newSession).toBe(true);
+  });
+
   it('restores persisted cost data into session-cost module', async () => {
     const costData = {
       totalCostUsd: 1.5,
