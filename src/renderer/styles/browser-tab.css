@@ -411,7 +411,7 @@ body.sidebar-resizing .browser-webview {
 }
 
 .inspect-selector-option.active {
-  background: rgba(233, 69, 96, 0.07);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-left-color: var(--accent);
   color: var(--text-primary);
 }

@@ -98,7 +98,7 @@
 
 .diff-line.removed {
   background: rgba(233, 69, 96, 0.15);
-  color: var(--accent);
+  color: #e94560;
 }
 
 .diff-line.hunk {
@@ -157,7 +157,7 @@
 .file-viewer-area-badge.staged { background: rgba(52, 168, 83, 0.15); color: #34a853; }
 .file-viewer-area-badge.working { background: rgba(244, 180, 0, 0.15); color: #f4b400; }
 .file-viewer-area-badge.untracked { background: rgba(96, 96, 112, 0.15); color: var(--text-muted); }
-.file-viewer-area-badge.conflicted { background: rgba(233, 69, 96, 0.15); color: var(--accent); }
+.file-viewer-area-badge.conflicted { background: rgba(233, 69, 96, 0.15); color: #e94560; }
 
 .file-viewer-body {
   flex: 1;
@@ -524,7 +524,7 @@
 }
 
 .file-reader-line-highlight {
-  background: rgba(233, 69, 96, 0.15);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .file-reader-line-highlight .file-reader-line-num {

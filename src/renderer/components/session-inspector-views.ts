@@ -205,7 +205,7 @@ export function renderContext(container: HTMLElement): void {
       <rect x="${padding.left}" y="${padding.top}" width="${chartW}" height="${chartH * 0.05}" fill="rgba(233,69,96,0.1)" />
       <rect x="${padding.left}" y="${padding.top + chartH * 0.05}" width="${chartW}" height="${chartH * 0.15}" fill="rgba(244,180,0,0.08)" />
       <!-- Threshold lines -->
-      <line x1="${padding.left}" y1="${padding.top + chartH * 0.05}" x2="${padding.left + chartW}" y2="${padding.top + chartH * 0.05}" stroke="var(--accent)" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.5" />
+      <line x1="${padding.left}" y1="${padding.top + chartH * 0.05}" x2="${padding.left + chartW}" y2="${padding.top + chartH * 0.05}" stroke="#e94560" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.5" />
       <line x1="${padding.left}" y1="${padding.top + chartH * 0.2}" x2="${padding.left + chartW}" y2="${padding.top + chartH * 0.2}" stroke="#f4b400" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.5" />
       <!-- Area fill -->
       <polygon points="${areaPoints}" fill="rgba(66,133,244,0.15)" />
