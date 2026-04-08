@@ -1,4 +1,9 @@
 import { appState, ProjectRecord } from '../state.js';
+import type { PreservedWorktreeRecord } from '../../shared/types.js';
+import {
+  startMerge as startMergeTracker,
+  completeMerge as completeMergeTracker,
+} from '../worktree-merge-tracker.js';
 import { isUnread, onChange as onUnreadChange } from '../session-unread.js';
 import {
   createTerminalPane,
@@ -194,62 +199,49 @@ async function onSessionRemoved(data: unknown): Promise<void> {
   }
   renderLayout();
 
-  // Fire-and-forget worktree cleanup for CLI sessions that had a worktree attached.
+  // Async worktree cleanup for CLI sessions that had a worktree attached.
+  // Surfaced via the topbar merge indicator (worktree-merge-tracker).
   if (payload.worktreePath && payload.worktreeBranch && payload.worktreeBaseBranch) {
     const project = appState.projects.find(p => p.id === payload.projectId);
     if (!project) return;
+    const sessionName = payload.sessionName ?? 'session';
+    startMergeTracker(sessionId, sessionName, payload.worktreeBaseBranch);
     try {
       const result = await window.vibeyard.worktree.close(
         project.path,
         payload.worktreePath,
         payload.worktreeBranch,
         payload.worktreeBaseBranch,
-        payload.sessionName ?? 'session',
+        sessionName,
       );
       if (result.status === 'preserved') {
-        showWorktreePreservedToast(result.worktreePath ?? payload.worktreePath, result.reason);
-      } else if (result.status === 'merged' && result.reason !== 'no changes') {
-        console.info(`[worktree] ${result.reason}`);
+        const record: PreservedWorktreeRecord = {
+          sessionId,
+          projectId: payload.projectId,
+          sessionName,
+          worktreePath: result.worktreePath ?? payload.worktreePath,
+          branchName: payload.worktreeBranch,
+          baseBranch: payload.worktreeBaseBranch,
+          reason: result.reason,
+          preservedAt: new Date().toISOString(),
+        };
+        // Add the preserved record BEFORE clearing the in-flight tracker:
+        // both fire renderIndicator, but doing it this order means the first
+        // render goes straight to 'preserved' mode and the second hits the
+        // mode-change guard (one DOM rebuild instead of two).
+        appState.addPreservedWorktree(record);
+        completeMergeTracker(sessionId);
+      } else {
+        completeMergeTracker(sessionId);
+        if (result.status === 'merged' && result.reason !== 'no changes') {
+          console.info(`[worktree] ${result.reason}`);
+        }
       }
     } catch (err) {
+      completeMergeTracker(sessionId);
       console.warn('[worktree] close failed:', err);
     }
   }
-}
-
-/**
- * Non-blocking toast shown when a session's worktree couldn't be auto-merged.
- * Appended to document.body, auto-dismisses after 12 seconds or on click.
- */
-function showWorktreePreservedToast(worktreePath: string, reason: string): void {
-  const toast = document.createElement('div');
-  toast.className = 'worktree-toast';
-
-  const title = document.createElement('div');
-  title.className = 'worktree-toast-title';
-  title.textContent = 'Worktree preserved';
-
-  const reasonEl = document.createElement('div');
-  reasonEl.className = 'worktree-toast-reason';
-  reasonEl.textContent = reason;
-
-  const pathEl = document.createElement('div');
-  pathEl.className = 'worktree-toast-path';
-  pathEl.textContent = worktreePath;
-
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'worktree-toast-close';
-  closeBtn.textContent = '\u00D7';
-  closeBtn.setAttribute('aria-label', 'Dismiss');
-  closeBtn.addEventListener('click', () => toast.remove());
-
-  toast.appendChild(title);
-  toast.appendChild(reasonEl);
-  toast.appendChild(pathEl);
-  toast.appendChild(closeBtn);
-
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 12000);
 }
 
 export function renderLayout(): void {

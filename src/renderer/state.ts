@@ -1,10 +1,10 @@
 import type { VibeyardApi } from './types.js';
-import type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession, ProviderId, CostInfo, ContextWindowInfo, InitialContextSnapshot, ReadinessResult } from '../shared/types.js';
+import type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession, ProviderId, CostInfo, ContextWindowInfo, InitialContextSnapshot, ReadinessResult, PreservedWorktreeRecord } from '../shared/types.js';
 import { getCost, restoreCost } from './session-cost.js';
 import { restoreContext } from './session-context.js';
 import { getProviderCapabilities } from './provider-availability.js';
 
-export type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession } from '../shared/types.js';
+export type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession, PreservedWorktreeRecord } from '../shared/types.js';
 
 export const MAX_SESSION_NAME_LENGTH = 60;
 
@@ -29,6 +29,7 @@ type EventType =
   | 'readiness-changed'
   | 'sidebar-toggled'
   | 'cli-session-cleared'
+  | 'preserved-worktrees-changed'
   | 'state-loaded';
 
 type EventCallback = (data?: unknown) => void;
@@ -45,7 +46,15 @@ const defaultPreferences: Preferences = {
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
   windowUsageTokenBudget: null,
-  sidebarViews: { configSections: true, gitPanel: true, sessionHistory: true, readinessSection: true },
+  sidebarViews: {
+    mcpServers: true,
+    agents: true,
+    skills: true,
+    commands: true,
+    gitPanel: true,
+    sessionHistory: true,
+    readinessSection: true,
+  },
 };
 
 const NAV_HISTORY_MAX = 50;
@@ -158,6 +167,8 @@ class AppState {
         ...storedRest,
         ...(fanOut ? { mcpServers: false, agents: false, skills: false, commands: false } : {}),
       };
+      // Default the preserved-worktrees list for old state files.
+      this.state.preservedWorktrees = this.state.preservedWorktrees ?? [];
       // Restore persisted cost data into the in-memory cost tracker
       for (const project of this.state.projects) {
         for (const session of project.sessions) {
@@ -251,6 +262,33 @@ class AppState {
   setLastSeenVersion(version: string): void {
     this.state.lastSeenVersion = version;
     this.persist();
+  }
+
+  getPreservedWorktrees(): PreservedWorktreeRecord[] {
+    return this.state.preservedWorktrees ?? [];
+  }
+
+  addPreservedWorktree(record: PreservedWorktreeRecord): void {
+    if (!this.state.preservedWorktrees) this.state.preservedWorktrees = [];
+    // Replace any existing entry with the same sessionId so the latest reason wins.
+    this.state.preservedWorktrees = [
+      ...this.state.preservedWorktrees.filter(r => r.sessionId !== record.sessionId),
+      record,
+    ];
+    this.persist();
+    this.emit('preserved-worktrees-changed');
+  }
+
+  removePreservedWorktree(sessionId: string): void {
+    if (!this.state.preservedWorktrees) return;
+    const before = this.state.preservedWorktrees.length;
+    this.state.preservedWorktrees = this.state.preservedWorktrees.filter(
+      r => r.sessionId !== sessionId
+    );
+    if (this.state.preservedWorktrees.length !== before) {
+      this.persist();
+      this.emit('preserved-worktrees-changed');
+    }
   }
 
   get appLaunchCount(): number {

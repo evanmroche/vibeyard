@@ -47,6 +47,24 @@ export interface WorktreeCloseResult {
   worktreePath?: string;
 }
 
+/**
+ * Persisted record of a worktree whose auto-merge couldn't be auto-resolved
+ * after a tab close. Surfaced in the topbar merge indicator until the user
+ * dismisses it. Survives app restarts.
+ */
+export interface PreservedWorktreeRecord {
+  /** The original session id, used as a stable key in the merge tracker. */
+  sessionId: string;
+  projectId: string;
+  sessionName: string;
+  worktreePath: string;
+  branchName: string;
+  baseBranch: string;
+  reason: string;
+  /** ISO timestamp the merge was preserved. */
+  preservedAt: string;
+}
+
 export interface GitFileEntry {
   path: string;
   status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
@@ -157,6 +175,8 @@ export interface ProjectRecord {
   readiness?: ReadinessResult;
 }
 
+export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
+
 export type SidebarFooterMode = 'cost' | 'window' | 'off';
 
 export interface Preferences {
@@ -245,6 +265,8 @@ export interface PersistedState {
   lastSeenVersion?: string;
   appLaunchCount?: number;
   starPromptDismissed?: boolean;
+  /** Worktrees whose auto-merge was preserved and need user attention. */
+  preservedWorktrees?: PreservedWorktreeRecord[];
 }
 
 // --- AI Readiness ---
