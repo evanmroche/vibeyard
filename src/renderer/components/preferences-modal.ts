@@ -61,6 +61,7 @@ export function showPreferencesModal(): void {
   let historyCheckbox: HTMLInputElement | null = null;
   let insightsCheckbox: HTMLInputElement | null = null;
   let autoTitleCheckbox: HTMLInputElement | null = null;
+  let worktreePerSessionCheckbox: HTMLInputElement | null = null;
   let defaultProviderSelect: CustomSelectInstance | null = null;
   let debugModeCheckbox: HTMLInputElement | null = null;
   let sidebarCheckboxes: { configSections: HTMLInputElement; gitPanel: HTMLInputElement; sessionHistory: HTMLInputElement; costFooter: HTMLInputElement; readinessSection: HTMLInputElement } | null = null;
@@ -196,6 +197,22 @@ export function showPreferencesModal(): void {
       autoTitleRow.appendChild(autoTitleLabel);
       autoTitleRow.appendChild(autoTitleCheckbox);
       content.appendChild(autoTitleRow);
+
+      const worktreeRow = document.createElement('div');
+      worktreeRow.className = 'modal-toggle-field';
+
+      const worktreeLabel = document.createElement('label');
+      worktreeLabel.htmlFor = 'pref-worktree-per-session';
+      worktreeLabel.textContent = 'Create a git worktree per session (auto-merged on close)';
+
+      worktreePerSessionCheckbox = document.createElement('input');
+      worktreePerSessionCheckbox.type = 'checkbox';
+      worktreePerSessionCheckbox.id = 'pref-worktree-per-session';
+      worktreePerSessionCheckbox.checked = appState.preferences.worktreePerSession ?? false;
+
+      worktreeRow.appendChild(worktreeLabel);
+      worktreeRow.appendChild(worktreePerSessionCheckbox);
+      content.appendChild(worktreeRow);
 
     } else if (section === 'sidebar') {
       const views = appState.preferences.sidebarViews ?? { configSections: true, gitPanel: true, sessionHistory: true, costFooter: true, readinessSection: true };
@@ -681,6 +698,9 @@ export function showPreferencesModal(): void {
     }
     if (autoTitleCheckbox) {
       appState.setPreference('autoTitleEnabled', autoTitleCheckbox.checked);
+    }
+    if (worktreePerSessionCheckbox) {
+      appState.setPreference('worktreePerSession', worktreePerSessionCheckbox.checked);
     }
     if (defaultProviderSelect) {
       appState.setPreference('defaultProvider', defaultProviderSelect.getValue() as ProviderId);

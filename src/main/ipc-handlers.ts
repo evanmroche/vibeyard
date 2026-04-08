@@ -10,6 +10,7 @@ import { loadState, saveState, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
+import { createSessionWorktree, closeSessionWorktree } from './worktree-manager';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
 import { watchFile as watchFileForChanges, unwatchFile as unwatchFileForChanges, setFileWatcherWindow } from './file-watcher';
 import { registerMcpHandlers } from './mcp-ipc-handlers';
@@ -300,6 +301,14 @@ export function registerIpcHandlers(): void {
     const fullPath = path.join(projectPath, filePath);
     return shell.openPath(fullPath);
   });
+
+  ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) =>
+    createSessionWorktree(projectPath, sessionId, sessionName)
+  );
+
+  ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string) =>
+    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName)
+  );
 
   ipcMain.handle('pty:getCwd', (_event, sessionId: string) => getPtyCwd(sessionId));
 

@@ -82,6 +82,64 @@
   color: #4285f4;
 }
 
+/* Worktree preserved toast (non-blocking, auto-dismissing) */
+.worktree-toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  max-width: 420px;
+  padding: 12px 36px 12px 14px;
+  background: var(--bg-secondary, #1a1a1a);
+  border: 1px solid rgba(244, 180, 0, 0.5);
+  border-left: 3px solid #f4b400;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  z-index: 10000;
+  animation: worktree-toast-in 0.25s ease;
+}
+
+.worktree-toast-title {
+  font-weight: 600;
+  color: #f4b400;
+  margin-bottom: 4px;
+}
+
+.worktree-toast-reason {
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.worktree-toast-path {
+  color: var(--text-secondary);
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.worktree-toast-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.worktree-toast-close:hover {
+  color: var(--text-primary);
+}
+
+@keyframes worktree-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* AI Readiness */
 
 .readiness-badge {

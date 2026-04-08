@@ -1,5 +1,5 @@
-export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus } from '../shared/types.js';
-import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult } from '../shared/types.js';
+export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus, WorktreeCreateResult, WorktreeCloseResult, WorktreeCloseStatus } from '../shared/types.js';
+import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types.js';
 
 export interface VibeyardApi {
   pty: {
@@ -52,6 +52,10 @@ export interface VibeyardApi {
     getWorktrees(path: string): Promise<GitWorktree[]>;
     watchProject(path: string): void;
     onChanged(callback: () => void): () => void;
+  };
+  worktree: {
+    create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
+    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string): Promise<WorktreeCloseResult>;
   };
   update: {
     checkNow(): Promise<void>;

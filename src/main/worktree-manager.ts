@@ -1,0 +1,309 @@
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+
+export type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+
+interface GitRun {
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Invoke git via execFile (never a shell form — arg array is safe by construction).
+ * Resolves with stdout/stderr on success, rejects with the error on non-zero exit.
+ */
+function runGit(cwd: string, args: string[], timeoutMs = 15000): Promise<GitRun> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          // Attach stderr to the error for better diagnostics
+          (err as NodeJS.ErrnoException & { stderr?: string }).stderr = String(stderr || '');
+          reject(err);
+          return;
+        }
+        resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+      }
+    );
+  });
+}
+
+/**
+ * Best-effort version of runGit — never throws, returns null on failure.
+ * Used for cleanup paths where we want to keep going regardless.
+ */
+async function tryGit(cwd: string, args: string[]): Promise<GitRun | null> {
+  try {
+    return await runGit(cwd, args);
+  } catch {
+    return null;
+  }
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 30);
+}
+
+/**
+ * Ensure `.git/info/exclude` contains an entry for the worktree container.
+ * Handles both a regular `.git` directory and a `.git` file (gitlink, used by
+ * submodules and worktrees). Non-fatal: if the exclude file is unreachable,
+ * just skips the update.
+ */
+function ensureExcludeEntry(projectPath: string, entry: string): void {
+  const dotGit = path.join(projectPath, '.git');
+  let gitDir: string;
+  try {
+    const stat = fs.statSync(dotGit);
+    if (stat.isDirectory()) {
+      gitDir = dotGit;
+    } else if (stat.isFile()) {
+      const content = fs.readFileSync(dotGit, 'utf-8');
+      const match = content.match(/^gitdir:\s*(.+)$/m);
+      if (!match) return;
+      const resolved = match[1].trim();
+      gitDir = path.isAbsolute(resolved) ? resolved : path.resolve(projectPath, resolved);
+    } else {
+      return;
+    }
+  } catch {
+    return;
+  }
+
+  const infoDir = path.join(gitDir, 'info');
+  const excludeFile = path.join(infoDir, 'exclude');
+  try {
+    if (!fs.existsSync(infoDir)) fs.mkdirSync(infoDir, { recursive: true });
+    let current = '';
+    if (fs.existsSync(excludeFile)) {
+      current = fs.readFileSync(excludeFile, 'utf-8');
+      const lines = current.split(/\r?\n/).map(l => l.trim());
+      if (lines.includes(entry) || lines.includes(entry.replace(/\/$/, ''))) {
+        return;
+      }
+    }
+    const needsNewline = current.length > 0 && !current.endsWith('\n');
+    fs.writeFileSync(excludeFile, current + (needsNewline ? '\n' : '') + entry + '\n', 'utf-8');
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Create a per-session worktree under `<projectPath>/.vibeyard-worktrees/<sessionId>`
+ * on a new `vibeyard/<slug>` branch based off the project's current HEAD.
+ * Returns null if the project isn't a git repo, HEAD is detached, or the
+ * worktree creation fails for any reason.
+ */
+export async function createSessionWorktree(
+  projectPath: string,
+  sessionId: string,
+  sessionName: string,
+): Promise<WorktreeCreateResult | null> {
+  // 1. Verify this is a git work tree
+  try {
+    await runGit(projectPath, ['rev-parse', '--is-inside-work-tree']);
+  } catch {
+    return null;
+  }
+
+  // 2. Determine base branch (fails on detached HEAD)
+  let baseBranch: string;
+  try {
+    const { stdout } = await runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']);
+    baseBranch = stdout.trim();
+    if (!baseBranch) return null;
+  } catch {
+    return null;
+  }
+
+  // 3. Build branch name and worktree path
+  const slug = slugify(sessionName);
+  const idShort = sessionId.slice(0, 8);
+  const branchName = slug ? `vibeyard/${idShort}-${slug}` : `vibeyard/${idShort}`;
+  const worktreePath = path.join(projectPath, '.vibeyard-worktrees', sessionId);
+
+  // 4. Idempotently add the container to .git/info/exclude
+  ensureExcludeEntry(projectPath, '.vibeyard-worktrees/');
+
+  // 5. Create the worktree with a new branch from HEAD
+  try {
+    await runGit(projectPath, ['worktree', 'add', '-b', branchName, worktreePath]);
+  } catch (err) {
+    console.warn('[worktree] git worktree add failed:', err);
+    // Best-effort cleanup in case a partial worktree was created
+    await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
+    await tryGit(projectPath, ['branch', '-D', branchName]);
+    return null;
+  }
+
+  return { worktreePath, branchName, baseBranch };
+}
+
+/**
+ * Close a per-session worktree: auto-commit any WIP, merge into base branch
+ * (with `-X ours` fallback for conflicts favoring session work), and prune
+ * both the worktree and the branch. If a merge conflict can't be
+ * auto-resolved or the base branch can't be safely advanced, the worktree is
+ * preserved on disk and a reason is returned.
+ */
+export async function closeSessionWorktree(
+  projectPath: string,
+  worktreePath: string,
+  branchName: string,
+  baseBranch: string,
+  sessionName: string,
+): Promise<WorktreeCloseResult> {
+  // 1. Worktree gone? Clean up any orphan branch and skip.
+  if (!fs.existsSync(worktreePath)) {
+    await tryGit(projectPath, ['branch', '-D', branchName]);
+    return { status: 'skipped', reason: 'worktree already gone' };
+  }
+
+  // 2. Auto-commit any uncommitted changes
+  try {
+    const { stdout } = await runGit(worktreePath, ['status', '--porcelain']);
+    if (stdout.trim().length > 0) {
+      await runGit(worktreePath, ['add', '-A']);
+      await runGit(worktreePath, [
+        'commit',
+        '-m',
+        `[vibeyard] Session: ${sessionName}`,
+      ]);
+    }
+  } catch (err) {
+    console.warn('[worktree] auto-commit failed:', err);
+    return {
+      status: 'preserved',
+      reason: 'could not auto-commit session changes',
+      worktreePath,
+    };
+  }
+
+  // 3. Count commits ahead of base. If none, just prune.
+  let commitsAhead = 0;
+  try {
+    const { stdout } = await runGit(worktreePath, [
+      'rev-list',
+      '--count',
+      `${baseBranch}..HEAD`,
+    ]);
+    commitsAhead = parseInt(stdout.trim(), 10) || 0;
+  } catch (err) {
+    console.warn('[worktree] rev-list failed:', err);
+    return {
+      status: 'preserved',
+      reason: 'could not compare against base branch',
+      worktreePath,
+    };
+  }
+
+  if (commitsAhead === 0) {
+    await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
+    await tryGit(projectPath, ['branch', '-D', branchName]);
+    return { status: 'merged', reason: 'no changes' };
+  }
+
+  // 4. Merge base into session branch (brings in any base updates)
+  try {
+    await runGit(worktreePath, ['merge', '--no-edit', baseBranch]);
+  } catch {
+    // First attempt conflicted — abort and retry with -X ours (favor session work)
+    await tryGit(worktreePath, ['merge', '--abort']);
+    try {
+      await runGit(worktreePath, ['merge', '--no-edit', '-X', 'ours', baseBranch]);
+    } catch {
+      await tryGit(worktreePath, ['merge', '--abort']);
+      return {
+        status: 'preserved',
+        reason: 'unresolvable merge conflict',
+        worktreePath,
+      };
+    }
+  }
+
+  // 5. Advance the base branch ref to include session commits
+  let projectHead: string | null = null;
+  try {
+    const { stdout } = await runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']);
+    projectHead = stdout.trim() || null;
+  } catch {
+    projectHead = null; // detached
+  }
+
+  if (projectHead === baseBranch) {
+    // Base branch is checked out at the project root — need clean working tree to ff-merge
+    try {
+      const { stdout } = await runGit(projectPath, ['status', '--porcelain']);
+      if (stdout.trim().length > 0) {
+        return {
+          status: 'preserved',
+          reason: 'project root has uncommitted changes — resolve and rerun manually',
+          worktreePath,
+        };
+      }
+    } catch (err) {
+      console.warn('[worktree] project root status check failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not check project root status',
+        worktreePath,
+      };
+    }
+    try {
+      await runGit(projectPath, ['merge', '--ff-only', branchName]);
+    } catch {
+      return {
+        status: 'preserved',
+        reason: 'non-fast-forward against base branch',
+        worktreePath,
+      };
+    }
+  } else {
+    // Base branch is not checked out at the project root — safe to update the ref directly
+    let sessionHead: string;
+    try {
+      const { stdout } = await runGit(worktreePath, ['rev-parse', 'HEAD']);
+      sessionHead = stdout.trim();
+    } catch (err) {
+      console.warn('[worktree] rev-parse HEAD failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not read session HEAD',
+        worktreePath,
+      };
+    }
+    try {
+      await runGit(projectPath, [
+        'update-ref',
+        `refs/heads/${baseBranch}`,
+        sessionHead,
+      ]);
+    } catch (err) {
+      console.warn('[worktree] update-ref failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not advance base branch ref',
+        worktreePath,
+      };
+    }
+  }
+
+  // 6. Prune worktree and branch
+  await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
+  await tryGit(projectPath, ['branch', '-D', branchName]);
+
+  return {
+    status: 'merged',
+    reason: `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`,
+  };
+}

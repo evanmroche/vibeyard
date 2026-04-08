@@ -26,6 +26,12 @@ interface TerminalInstance {
   wasResumed: boolean;
   spawned: boolean;
   exited: boolean;
+  /**
+   * When true, `spawnTerminal` is a no-op. Set by async setup paths (e.g.
+   * per-session git worktree creation) to defer PTY spawning until they
+   * finish.
+   */
+  awaitingSetup: boolean;
   pendingPrompt: string | null;
   pendingPromptTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -134,6 +140,7 @@ export function createTerminalPane(
     wasResumed: isResume,
     spawned: false,
     exited: false,
+    awaitingSetup: false,
     pendingPrompt: null,
     pendingPromptTimer: null,
   };
@@ -185,6 +192,16 @@ export function setPendingPrompt(sessionId: string, prompt: string): void {
   }
 }
 
+export function setAwaitingSetup(sessionId: string, value: boolean): void {
+  const instance = instances.get(sessionId);
+  if (instance) instance.awaitingSetup = value;
+}
+
+export function setTerminalProjectPath(sessionId: string, projectPath: string): void {
+  const instance = instances.get(sessionId);
+  if (instance) instance.projectPath = projectPath;
+}
+
 function clearPendingPromptTimer(instance: TerminalInstance): void {
   if (instance.pendingPromptTimer) {
     clearTimeout(instance.pendingPromptTimer);
@@ -195,7 +212,7 @@ function clearPendingPromptTimer(instance: TerminalInstance): void {
 
 export async function spawnTerminal(sessionId: string): Promise<void> {
   const instance = instances.get(sessionId);
-  if (!instance || instance.spawned) return;
+  if (!instance || instance.spawned || instance.awaitingSetup) return;
 
   instance.spawned = true;
   instance.exited = false;
