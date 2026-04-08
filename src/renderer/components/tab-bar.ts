@@ -15,6 +15,19 @@ import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAva
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 
 /**
+ * Given a pointer event target inside the tab list, returns the session id
+ * of the tab that should be activated, or null if the event should be
+ * ignored (hit the close button, hit the rename input, or missed all tabs).
+ */
+export function tabIdFromEventTarget(target: Element): string | null {
+  if (target.closest('.tab-close')) return null;
+  if (target.closest('.tab-name input')) return null;
+  const tab = target.closest<HTMLElement>('.tab-item');
+  if (!tab) return null;
+  return tab.dataset.sessionId ?? null;
+}
+
+/**
  * Pure helper: maps `Preferences.topbarItems` into a
  * `{ elementId -> shouldShow }` record. Missing keys default to visible.
  * Exported for unit testing; see tab-bar.test.ts.
@@ -72,6 +85,24 @@ export function initTabBar(): void {
   btnToggleSwarm.addEventListener('click', () => appState.toggleSwarm());
   btnHelp.addEventListener('click', () => showHelpDialog());
   gitStatusEl.addEventListener('click', (e) => showBranchContextMenu(e));
+
+  // Delegated tab switching. Uses `pointerdown` on the persistent #tab-list
+  // container instead of a per-tab `click` listener so that:
+  //   (1) HTML5 drag-and-drop can't suppress the event — `draggable=true`
+  //       tabs swallow `click` whenever the cursor moves a few pixels during
+  //       press/release (common on trackpads), which was the main cause of
+  //       "sometimes clicking a tab doesn't switch".
+  //   (2) A background re-render that rebuilds the tab DOM between mousedown
+  //       and mouseup can't orphan the handler — the listener lives on the
+  //       parent, which is never destroyed.
+  tabListEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const sessionId = tabIdFromEventTarget(e.target as Element);
+    if (!sessionId) return;
+    const project = appState.activeProject;
+    if (!project || sessionId === project.activeSessionId) return;
+    appState.setActiveSession(project.id, sessionId);
+  });
 
   initWorktreeMergeIndicator();
 
@@ -425,14 +456,8 @@ function render(): void {
       <span class="tab-close" title="Close session">&times;</span>
     `;
 
-    // Click to switch
-    tab.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).classList.contains('tab-close')) return;
-      if (tab.querySelector('.tab-name input')) return;
-      if (session.id !== project.activeSessionId) {
-        appState.setActiveSession(project.id, session.id);
-      }
-    });
+    // Tab switching is handled by a delegated `pointerdown` listener on
+    // #tab-list in initTabBar() — see the comment there for rationale.
 
     // Middle-click to close
     tab.addEventListener('auxclick', (e) => {

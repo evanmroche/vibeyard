@@ -54,11 +54,24 @@ vi.stubGlobal('document', {
 });
 
 let computeTopbarVisibility: (items: Preferences['topbarItems'] | undefined) => Record<string, boolean>;
+let tabIdFromEventTarget: (target: Element) => string | null;
 
 beforeAll(async () => {
   const mod = await import('./tab-bar.js');
   computeTopbarVisibility = mod.computeTopbarVisibility;
+  tabIdFromEventTarget = mod.tabIdFromEventTarget;
 });
+
+/**
+ * Builds a minimal Element-shaped fake whose `closest()` returns a
+ * pre-computed value per selector. Vitest runs under `environment: 'node'`
+ * so there's no real DOM; faking `closest()` is enough for this helper.
+ */
+function makeTarget(closestMap: Record<string, unknown>): Element {
+  return {
+    closest: (sel: string) => closestMap[sel] ?? null,
+  } as unknown as Element;
+}
 
 describe('computeTopbarVisibility', () => {
   it('returns all-visible when items is undefined', () => {
@@ -99,5 +112,35 @@ describe('computeTopbarVisibility', () => {
     expect(vis['git-status']).toBe(false);
     expect(vis['btn-help']).toBe(true);
     expect(vis['btn-add-session']).toBe(true);
+  });
+});
+
+describe('tabIdFromEventTarget', () => {
+  it('returns the session id when the target is inside a .tab-item', () => {
+    const tab = { dataset: { sessionId: 's123' } };
+    const target = makeTarget({ '.tab-item': tab });
+    expect(tabIdFromEventTarget(target)).toBe('s123');
+  });
+
+  it('returns null when the click lands on the close button', () => {
+    const tab = { dataset: { sessionId: 's123' } };
+    const target = makeTarget({ '.tab-close': {}, '.tab-item': tab });
+    expect(tabIdFromEventTarget(target)).toBeNull();
+  });
+
+  it('returns null when the click lands on the rename input', () => {
+    const tab = { dataset: { sessionId: 's123' } };
+    const target = makeTarget({ '.tab-name input': {}, '.tab-item': tab });
+    expect(tabIdFromEventTarget(target)).toBeNull();
+  });
+
+  it('returns null when the pointer is not over any tab', () => {
+    expect(tabIdFromEventTarget(makeTarget({}))).toBeNull();
+  });
+
+  it('returns null when the matched tab has no session id', () => {
+    const tab = { dataset: {} };
+    const target = makeTarget({ '.tab-item': tab });
+    expect(tabIdFromEventTarget(target)).toBeNull();
   });
 });
