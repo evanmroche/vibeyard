@@ -77,6 +77,16 @@
   color: var(--text-secondary);
   user-select: none;
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#sidebar-footer:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 #sidebar-footer.hidden {

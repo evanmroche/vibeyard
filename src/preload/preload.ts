@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 
@@ -102,6 +102,9 @@ export interface VibeyardApi {
   };
   stats: {
     getCache(): Promise<StatsCache | null>;
+  };
+  usage: {
+    getSnapshot(): Promise<ClaudeUsageSnapshot>;
   };
   settings: {
     onWarning(callback: (data: SettingsWarningData) => void): () => void;
@@ -251,6 +254,9 @@ const api: VibeyardApi = {
   },
   stats: {
     getCache: () => ipcRenderer.invoke('stats:getCache'),
+  },
+  usage: {
+    getSnapshot: () => ipcRenderer.invoke('usage:getSnapshot'),
   },
   settings: {
     onWarning: (cb) => onChannel('settings:warning', (data) => cb(data as SettingsWarningData)),

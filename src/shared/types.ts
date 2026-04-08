@@ -157,6 +157,8 @@ export interface ProjectRecord {
   readiness?: ReadinessResult;
 }
 
+export type SidebarFooterMode = 'cost' | 'window' | 'off';
+
 export interface Preferences {
   soundOnSessionWaiting: boolean;
   notificationsDesktop: boolean;
@@ -169,13 +171,43 @@ export interface Preferences {
   statusLineConsent?: 'granted' | 'declined' | null;
   keybindings?: Record<string, string>;
   readinessExcludedProviders?: ProviderId[];
+  /** Controls the sidebar footer display. Default: 'cost'. */
+  sidebarFooterMode?: SidebarFooterMode;
+  /** Pinned denominator for 5h window percentage. null/undefined = use historical max. */
+  windowUsageTokenBudget?: number | null;
   sidebarViews?: {
     configSections: boolean;
     gitPanel: boolean;
     sessionHistory: boolean;
-    costFooter: boolean;
     readinessSection: boolean;
   };
+}
+
+// --- Claude 5-Hour Usage Window ---
+
+export interface ClaudeUsageBlock {
+  /** ISO timestamp of the first entry in this block, rounded down to the hour */
+  startedAt: string;
+  /** startedAt + 5 hours */
+  endsAt: string;
+  /** input + output + cache_creation + cache_read */
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  /** true iff endsAt > now */
+  isActive: boolean;
+  /** Number of message entries counted in this block */
+  entryCount: number;
+}
+
+export interface ClaudeUsageSnapshot {
+  currentBlock: ClaudeUsageBlock | null;
+  /** Max totalTokens across all historical blocks, EXCLUDING currentBlock */
+  historicalMaxTokens: number;
+  /** ISO timestamp when this snapshot was computed */
+  computedAt: string;
 }
 
 // --- Settings Validation ---

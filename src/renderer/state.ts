@@ -42,7 +42,9 @@ const defaultPreferences: Preferences = {
   autoTitleEnabled: true,
   worktreePerSession: false,
   readinessExcludedProviders: [],
-  sidebarViews: { configSections: true, gitPanel: true, sessionHistory: true, costFooter: true, readinessSection: true },
+  sidebarFooterMode: 'cost',
+  windowUsageTokenBudget: null,
+  sidebarViews: { configSections: true, gitPanel: true, sessionHistory: true, readinessSection: true },
 };
 
 const NAV_HISTORY_MAX = 50;
@@ -134,6 +136,14 @@ class AppState {
     const loaded = (await window.vibeyard.store.load()) as PersistedState | null;
     if (loaded && loaded.version === 1) {
       this.state = loaded;
+      // Migrate legacy sidebarViews.costFooter → sidebarFooterMode.
+      const legacyViews = this.state.preferences?.sidebarViews as { costFooter?: boolean } | undefined;
+      if (legacyViews && 'costFooter' in legacyViews) {
+        if (this.state.preferences.sidebarFooterMode === undefined) {
+          this.state.preferences.sidebarFooterMode = legacyViews.costFooter ? 'cost' : 'off';
+        }
+        delete legacyViews.costFooter;
+      }
       // Merge defaults for forward compatibility with old state files
       this.state.preferences = { ...defaultPreferences, ...this.state.preferences };
       // Restore persisted cost data into the in-memory cost tracker

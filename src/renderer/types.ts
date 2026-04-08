@@ -1,5 +1,5 @@
-export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus, WorktreeCreateResult, WorktreeCloseResult, WorktreeCloseStatus } from '../shared/types.js';
-import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types.js';
+export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus, WorktreeCreateResult, WorktreeCloseResult, WorktreeCloseStatus, ClaudeUsageSnapshot, ClaudeUsageBlock, SidebarFooterMode } from '../shared/types.js';
+import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot } from '../shared/types.js';
 
 export interface VibeyardApi {
   pty: {
@@ -86,6 +86,9 @@ export interface VibeyardApi {
   };
   stats: {
     getCache(): Promise<StatsCache | null>;
+  };
+  usage: {
+    getSnapshot(): Promise<ClaudeUsageSnapshot>;
   };
   menu: {
     onNewProject(callback: () => void): () => void;

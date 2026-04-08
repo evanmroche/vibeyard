@@ -7,6 +7,7 @@ export interface SelectOption {
 export interface CustomSelectInstance {
   element: HTMLElement;
   getValue(): string;
+  onChange(cb: (value: string) => void): () => void;
   destroy(): void;
 }
 
@@ -15,6 +16,7 @@ export function createCustomSelect(
   options: SelectOption[],
   defaultValue?: string,
 ): CustomSelectInstance {
+  const changeListeners: Array<(value: string) => void> = [];
   const defaultOpt = options.find(o => o.value === defaultValue) ?? options.find(o => !o.disabled) ?? options[0];
 
   const wrapper = document.createElement('div');
@@ -63,11 +65,15 @@ export function createCustomSelect(
   function selectOption(index: number): void {
     const opt = options[index];
     if (!opt || opt.disabled) return;
+    const changed = hidden.value !== opt.value;
     hidden.value = opt.value;
     trigger.textContent = opt.label;
     items.forEach(el => el.classList.remove('selected'));
     items[index].classList.add('selected');
     closeDropdown();
+    if (changed) {
+      for (const cb of changeListeners) cb(opt.value);
+    }
   }
 
   function updateActive(): void {
@@ -142,6 +148,16 @@ export function createCustomSelect(
   return {
     element: wrapper,
     getValue() { return hidden.value; },
-    destroy() { document.removeEventListener('mousedown', onOutsideClick); },
+    onChange(cb) {
+      changeListeners.push(cb);
+      return () => {
+        const i = changeListeners.indexOf(cb);
+        if (i !== -1) changeListeners.splice(i, 1);
+      };
+    },
+    destroy() {
+      document.removeEventListener('mousedown', onOutsideClick);
+      changeListeners.length = 0;
+    },
   };
 }

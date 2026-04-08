@@ -3,7 +3,7 @@ import { closeModal } from './modal.js';
 import { createCustomSelect, type CustomSelectInstance } from './custom-select.js';
 import { shortcutManager, displayKeys, eventToAccelerator } from '../shortcuts.js';
 import { loadProviderAvailability, getProviderAvailabilitySnapshot } from '../provider-availability.js';
-import type { CliProviderMeta, ProviderId, SettingsValidationResult } from '../../shared/types.js';
+import type { CliProviderMeta, ProviderId, SettingsValidationResult, SidebarFooterMode } from '../../shared/types.js';
 
 
 const overlay = document.getElementById('modal-overlay')!;
@@ -64,7 +64,9 @@ export function showPreferencesModal(): void {
   let worktreePerSessionCheckbox: HTMLInputElement | null = null;
   let defaultProviderSelect: CustomSelectInstance | null = null;
   let debugModeCheckbox: HTMLInputElement | null = null;
-  let sidebarCheckboxes: { configSections: HTMLInputElement; gitPanel: HTMLInputElement; sessionHistory: HTMLInputElement; costFooter: HTMLInputElement; readinessSection: HTMLInputElement } | null = null;
+  let sidebarCheckboxes: { configSections: HTMLInputElement; gitPanel: HTMLInputElement; sessionHistory: HTMLInputElement; readinessSection: HTMLInputElement } | null = null;
+  let footerModeSelect: CustomSelectInstance | null = null;
+  let windowBudgetInput: HTMLInputElement | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
 
   function cleanupRecorder() {
@@ -215,13 +217,12 @@ export function showPreferencesModal(): void {
       content.appendChild(worktreeRow);
 
     } else if (section === 'sidebar') {
-      const views = appState.preferences.sidebarViews ?? { configSections: true, gitPanel: true, sessionHistory: true, costFooter: true, readinessSection: true };
+      const views = appState.preferences.sidebarViews ?? { configSections: true, gitPanel: true, sessionHistory: true, readinessSection: true };
       const toggles: { key: keyof typeof views; label: string }[] = [
         { key: 'configSections', label: 'Config Sections (MCP Servers, Agents, Skills, Commands)' },
         { key: 'readinessSection', label: 'AI Readiness' },
         { key: 'gitPanel', label: 'Git Panel' },
         { key: 'sessionHistory', label: 'Session History' },
-        { key: 'costFooter', label: 'Cost Footer' },
       ];
 
       const checkboxes: Record<string, HTMLInputElement> = {};
@@ -244,6 +245,49 @@ export function showPreferencesModal(): void {
         checkboxes[toggle.key] = cb;
       }
       sidebarCheckboxes = checkboxes as typeof sidebarCheckboxes;
+
+      // Footer mode selector
+      const currentMode: SidebarFooterMode = appState.preferences.sidebarFooterMode ?? 'cost';
+      const footerRow = document.createElement('div');
+      footerRow.className = 'modal-toggle-field';
+      const footerLabel = document.createElement('label');
+      footerLabel.textContent = 'Sidebar footer';
+      footerModeSelect = createCustomSelect(
+        'pref-sidebar-footer-mode',
+        [
+          { value: 'off', label: 'Off' },
+          { value: 'cost', label: 'Total Cost' },
+          { value: 'window', label: '5h Window Usage' },
+        ],
+        currentMode,
+      );
+      footerRow.appendChild(footerLabel);
+      footerRow.appendChild(footerModeSelect.element);
+      content.appendChild(footerRow);
+
+      // Conditional token budget input — only visible when footer mode is 'window'.
+      const budgetRow = document.createElement('div');
+      budgetRow.className = 'modal-toggle-field';
+      const budgetLabel = document.createElement('label');
+      budgetLabel.htmlFor = 'pref-window-budget';
+      budgetLabel.textContent = '5h window token budget (optional)';
+      windowBudgetInput = document.createElement('input');
+      windowBudgetInput.type = 'number';
+      windowBudgetInput.id = 'pref-window-budget';
+      windowBudgetInput.min = '0';
+      windowBudgetInput.step = '10000';
+      windowBudgetInput.placeholder = 'auto (from history)';
+      const budget = appState.preferences.windowUsageTokenBudget;
+      windowBudgetInput.value = budget && budget > 0 ? String(budget) : '';
+      budgetRow.appendChild(budgetLabel);
+      budgetRow.appendChild(windowBudgetInput);
+      content.appendChild(budgetRow);
+
+      const syncBudgetVisibility = (mode: SidebarFooterMode) => {
+        budgetRow.style.display = mode === 'window' ? '' : 'none';
+      };
+      syncBudgetVisibility(currentMode);
+      footerModeSelect.onChange((value) => syncBudgetVisibility(value as SidebarFooterMode));
 
     } else if (section === 'shortcuts') {
       renderShortcutsSection(content);
@@ -714,9 +758,17 @@ export function showPreferencesModal(): void {
         configSections: sidebarCheckboxes.configSections.checked,
         gitPanel: sidebarCheckboxes.gitPanel.checked,
         sessionHistory: sidebarCheckboxes.sessionHistory.checked,
-        costFooter: sidebarCheckboxes.costFooter.checked,
         readinessSection: sidebarCheckboxes.readinessSection.checked,
       });
+    }
+    if (footerModeSelect) {
+      appState.setPreference('sidebarFooterMode', footerModeSelect.getValue() as SidebarFooterMode);
+    }
+    if (windowBudgetInput) {
+      const raw = windowBudgetInput.value.trim();
+      const parsed = raw === '' ? null : Number(raw);
+      const budget = parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      appState.setPreference('windowUsageTokenBudget', budget);
     }
   };
 

@@ -20,6 +20,7 @@ import { getProvider, getProviderMeta, getAllProviderMetas } from './providers/r
 import type { ProviderId, GitFileEntry, SettingsValidationResult } from '../shared/types';
 import { analyzeReadiness } from './readiness/analyzer';
 import { expandUserPath } from './fs-utils';
+import { getUsageSnapshot } from './claude-usage';
 
 /**
  * Check if a resolved path is within one of the known project directories.
@@ -405,6 +406,8 @@ export function registerIpcHandlers(): void {
       return null;
     }
   });
+
+  ipcMain.handle('usage:getSnapshot', () => getUsageSnapshot());
 
   ipcMain.handle('readiness:analyze', (_event, projectPath: string, excludedProviders?: ProviderId[]) => analyzeReadiness(projectPath, excludedProviders));
 

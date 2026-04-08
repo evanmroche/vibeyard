@@ -3,6 +3,16 @@ import { showModal, setModalError, closeModal } from './modal.js';
 import { showPreferencesModal } from './preferences-modal.js';
 import { onChange as onCostChange, getAggregateCost } from '../session-cost.js';
 import { hasUnreadInProject, onChange as onUnreadChange } from '../session-unread.js';
+import {
+  startPolling as startWindowPolling,
+  stopPolling as stopWindowPolling,
+  onChange as onWindowUsageChange,
+  getSnapshot as getWindowSnapshot,
+  computePercentage,
+  formatTimeRemaining,
+  renderProgressBar,
+} from '../window-usage.js';
+import type { SidebarFooterMode } from '../../shared/types.js';
 
 const projectListEl = document.getElementById('project-list')!;
 let activeProjectContextMenu: HTMLElement | null = null;
@@ -37,6 +47,8 @@ export function initSidebar(): void {
       sidebarEl.style.width = appState.sidebarWidth + 'px';
     }
     applySidebarCollapsed();
+    syncFooterPolling();
+    renderFooter();
     render();
   });
   appState.on('sidebar-toggled', applySidebarCollapsed);
@@ -48,11 +60,23 @@ export function initSidebar(): void {
 
 
   onCostChange(() => {
-    renderCostFooter();
+    renderFooter();
   });
 
+  onWindowUsageChange(() => {
+    renderFooter();
+  });
+
+  sidebarFooterEl.addEventListener('click', cycleFooterMode);
+
   onUnreadChange(render);
-  appState.on('preferences-changed', () => applyCostFooterVisibility());
+  appState.on('preferences-changed', () => {
+    syncFooterPolling();
+    renderFooter();
+  });
+
+  // Kick off polling if we boot straight into window mode.
+  syncFooterPolling();
 
   document.addEventListener('click', hideProjectContextMenu);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideProjectContextMenu(); });
@@ -250,28 +274,79 @@ function initResizeHandle(): void {
   });
 }
 
-function applyCostFooterVisibility(): void {
-  const visible = appState.preferences.sidebarViews?.costFooter ?? true;
-  if (!visible) {
-    sidebarFooterEl.classList.add('hidden');
+const FOOTER_CYCLE: Record<SidebarFooterMode, SidebarFooterMode> = {
+  cost: 'window',
+  window: 'off',
+  off: 'cost',
+};
+
+function getFooterMode(): SidebarFooterMode {
+  return appState.preferences.sidebarFooterMode ?? 'cost';
+}
+
+function syncFooterPolling(): void {
+  if (getFooterMode() === 'window') {
+    startWindowPolling();
   } else {
-    renderCostFooter();
+    stopWindowPolling();
+  }
+}
+
+function cycleFooterMode(): void {
+  appState.setPreference('sidebarFooterMode', FOOTER_CYCLE[getFooterMode()]);
+}
+
+function renderFooter(): void {
+  const mode = getFooterMode();
+  switch (mode) {
+    case 'off':
+      sidebarFooterEl.classList.add('hidden');
+      sidebarFooterEl.removeAttribute('title');
+      return;
+    case 'cost':
+      renderCostFooter();
+      return;
+    case 'window':
+      renderWindowFooter();
+      return;
   }
 }
 
 function renderCostFooter(): void {
-  const costVisible = appState.preferences.sidebarViews?.costFooter ?? true;
-  if (!costVisible) {
-    sidebarFooterEl.classList.add('hidden');
-    return;
-  }
-  const agg = getAggregateCost();
-  if (agg.totalCostUsd > 0) {
-    sidebarFooterEl.textContent = `Total: $${agg.totalCostUsd.toFixed(4)}`;
-    sidebarFooterEl.classList.remove('hidden');
+  // Always visible — the click-cycle needs a click target even at $0.
+  sidebarFooterEl.textContent = `Total: $${getAggregateCost().totalCostUsd.toFixed(4)}`;
+  sidebarFooterEl.title = 'Click to switch to 5h window usage';
+  sidebarFooterEl.classList.remove('hidden');
+}
+
+function renderWindowFooter(): void {
+  const snap = getWindowSnapshot();
+  const budget = appState.preferences.windowUsageTokenBudget ?? null;
+  const pct = computePercentage(snap, budget);
+  const bar = renderProgressBar(pct);
+  const remaining = snap?.currentBlock
+    ? formatTimeRemaining(snap.currentBlock.endsAt)
+    : '—';
+  sidebarFooterEl.textContent = `${Math.round(pct)}% ${bar} ${remaining}`;
+
+  // Tooltip: detail on the block + denominator source.
+  if (snap?.currentBlock) {
+    const denomSource = budget && budget > 0
+      ? `budget: ${budget.toLocaleString()} tokens`
+      : snap.historicalMaxTokens > 0
+        ? `auto (historical max: ${snap.historicalMaxTokens.toLocaleString()})`
+        : 'auto (default 220,000)';
+    const started = new Date(snap.currentBlock.startedAt).toLocaleTimeString();
+    const ends = new Date(snap.currentBlock.endsAt).toLocaleTimeString();
+    sidebarFooterEl.title =
+      `5h window · ${snap.currentBlock.totalTokens.toLocaleString()} tokens\n` +
+      `Started ${started} · resets ${ends}\n` +
+      `Denominator: ${denomSource}\n` +
+      `Click to switch to Off`;
   } else {
-    sidebarFooterEl.classList.add('hidden');
+    sidebarFooterEl.title = 'No active 5h window · Click to switch to Off';
   }
+  sidebarFooterEl.classList.remove('hidden');
 }
 
 function confirmRemoveProject(project: ProjectRecord): void {
