@@ -341,38 +341,35 @@ body.sidebar-resizing .browser-webview {
   flex-shrink: 0;
 }
 
-.inspect-element-info {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  color: var(--text-secondary);
+.inspect-last-clicked {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
 }
 
-.inspect-tag-line {
+.inspect-chip-tag {
   color: var(--accent);
   font-weight: 600;
+  flex-shrink: 0;
 }
 
-.inspect-text-line {
+.inspect-chip-text {
   color: var(--text-secondary);
   font-style: italic;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
-}
-
-.inspect-selector-label {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  margin-top: 4px;
-  margin-bottom: 1px;
-  padding-left: 2px;
+  min-width: 0;
 }
 
 .inspect-selector-options {
@@ -456,11 +453,13 @@ body.sidebar-resizing .browser-webview {
 .inspect-input-row {
   display: flex;
   gap: 8px;
-  align-items: center;
+  align-items: flex-end;
 }
 
 .inspect-instruction-input {
   flex: 1;
+  min-height: 60px;
+  max-height: 180px;
   padding: 8px 10px;
   background: var(--bg-primary);
   border: 1px solid var(--border);
@@ -468,6 +467,8 @@ body.sidebar-resizing .browser-webview {
   color: var(--text-primary);
   font-size: 13px;
   font-family: inherit;
+  line-height: 1.4;
+  resize: vertical;
   outline: none;
 }
 

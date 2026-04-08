@@ -30,13 +30,12 @@ export function sendFlowToCustomSession(instance: BrowserTabInstance): void {
 }
 
 export function sendToNewSession(instance: BrowserTabInstance): void {
-  const info = instance.selectedElement;
   const prompt = buildPrompt(instance);
-  if (!info || !prompt) return;
+  if (!prompt) return;
   const project = appState.activeProject;
   if (!project) return;
 
-  const sessionName = `${info.tagName}: ${instance.instructionInput.value.trim().slice(0, 30)}`;
+  const sessionName = instance.instructionInput.value.trim().slice(0, 40) || 'Inspect';
   const newSession = appState.addSession(project.id, sessionName);
   if (newSession) {
     setPendingPrompt(newSession.id, prompt);
