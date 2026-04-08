@@ -4,7 +4,18 @@
 
 export type ProviderId = 'claude' | 'codex' | 'copilot' | 'gemini';
 export type PendingPromptTrigger = 'session-start' | 'first-output' | 'startup-arg';
-export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
+export type ThemeId =
+  | 'midnight-red'
+  | 'light'
+  | 'solarized-dark'
+  | 'dracula'
+  | 'nord'
+  | 'tokyo-night'
+  | 'catppuccin-mocha'
+  | 'gruvbox-dark'
+  | 'one-dark'
+  | 'monokai'
+  | 'rose-pine';
 
 export interface CliProviderCapabilities {
   sessionResume: boolean;
