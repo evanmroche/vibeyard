@@ -30,7 +30,10 @@ export function initReadinessSection(): void {
 }
 
 function applyVisibility(): void {
-  const visible = appState.preferences.sidebarViews?.readinessSection ?? true;
+  const enabled = appState.preferences.sidebarViews?.readinessSection ?? true;
+  const result = appState.activeProject?.readiness;
+  const hideForPerfect = result != null && result.overallScore >= 100;
+  const visible = enabled && !hideForPerfect;
   container.classList.toggle('hidden', !visible);
 }
 
