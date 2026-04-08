@@ -17,7 +17,10 @@ import {
   getTerminalInstance,
   setAwaitingSetup,
   setTerminalProjectPath,
+  updateSessionPaneLabel,
+  updateSessionPaneStatus,
 } from './terminal-pane.js';
+import { getStatus, onChange as onStatusChange } from '../session-activity.js';
 import {
   createInspectorPane,
   destroyInspectorPane,
@@ -82,6 +85,13 @@ export function initSplitLayout(): void {
   onUnreadChange(() => {
     const project = appState.activeProject;
     if (project?.layout.mode === 'swarm') updateSwarmPaneStyles(project);
+  });
+
+  // Live-update swarm pane header dots when an agent's activity status flips.
+  // The renderSwarmMode loop only fires on layout/session change, so without
+  // this subscription dots would freeze between layout re-renders.
+  onStatusChange((sessionId, status) => {
+    updateSessionPaneStatus(sessionId, status);
   });
 
   // Refit on window resize
@@ -450,6 +460,15 @@ function renderSwarmMode(project: ProjectRecord): void {
     container.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
     showPanes(project);
     appendEmptyCells(cols * rows - count, container);
+  }
+
+  // Populate swarm pane headers (dot + name) for every CLI session in the grid.
+  // Header element exists on every terminal pane but is CSS-hidden outside swarm.
+  for (const paneId of project.layout.splitPanes) {
+    const session = project.sessions.find((s) => s.id === paneId);
+    if (!session) continue;
+    updateSessionPaneLabel(paneId, session.name);
+    updateSessionPaneStatus(paneId, getStatus(paneId));
   }
 
   updateSwarmPaneStyles(project);
