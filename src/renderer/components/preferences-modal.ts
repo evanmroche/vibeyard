@@ -14,7 +14,7 @@ const bodyEl = document.getElementById('modal-body')!;
 const btnCancel = document.getElementById('modal-cancel')!;
 const btnConfirm = document.getElementById('modal-confirm')!;
 
-type Section = 'general' | 'appearance' | 'sidebar' | 'shortcuts' | 'setup' | 'about';
+type Section = 'general' | 'appearance' | 'sidebar' | 'topbar' | 'shortcuts' | 'setup' | 'about';
 
 export function showPreferencesModal(): void {
   titleEl.textContent = 'Preferences';
@@ -33,6 +33,7 @@ export function showPreferencesModal(): void {
     { id: 'general', label: 'General' },
     { id: 'appearance', label: 'Appearance' },
     { id: 'sidebar', label: 'Sidebar' },
+    { id: 'topbar', label: 'Topbar' },
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'setup', label: 'Setup' },
     { id: 'about', label: 'About' },
@@ -75,6 +76,15 @@ export function showPreferencesModal(): void {
     gitPanel: HTMLInputElement;
     sessionHistory: HTMLInputElement;
     readinessSection: HTMLInputElement;
+  } | null = null;
+  let topbarCheckboxes: {
+    gitStatus: HTMLInputElement;
+    help: HTMLInputElement;
+    usageStats: HTMLInputElement;
+    toggleTerminal: HTMLInputElement;
+    mcpInspector: HTMLInputElement;
+    toggleSwarm: HTMLInputElement;
+    newSession: HTMLInputElement;
   } | null = null;
   let footerModeSelect: CustomSelectInstance | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
@@ -300,6 +310,47 @@ export function showPreferencesModal(): void {
       footerRow.appendChild(footerLabel);
       footerRow.appendChild(footerModeSelect.element);
       content.appendChild(footerRow);
+
+    } else if (section === 'topbar') {
+      const items = appState.preferences.topbarItems ?? {
+        gitStatus: true,
+        help: true,
+        usageStats: true,
+        toggleTerminal: true,
+        mcpInspector: true,
+        toggleSwarm: true,
+        newSession: true,
+      };
+      const toggles: { key: keyof typeof items; label: string }[] = [
+        { key: 'gitStatus', label: 'Git Status' },
+        { key: 'help', label: 'Help' },
+        { key: 'usageStats', label: 'Usage Stats' },
+        { key: 'toggleTerminal', label: 'Toggle Terminal' },
+        { key: 'mcpInspector', label: 'MCP Inspector' },
+        { key: 'toggleSwarm', label: 'Toggle Swarm' },
+        { key: 'newSession', label: 'New Session' },
+      ];
+
+      const checkboxes: Record<string, HTMLInputElement> = {};
+      for (const toggle of toggles) {
+        const row = document.createElement('div');
+        row.className = 'modal-toggle-field';
+
+        const label = document.createElement('label');
+        label.htmlFor = `pref-topbar-${toggle.key}`;
+        label.textContent = toggle.label;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = `pref-topbar-${toggle.key}`;
+        cb.checked = items[toggle.key] ?? true;
+
+        row.appendChild(label);
+        row.appendChild(cb);
+        content.appendChild(row);
+        checkboxes[toggle.key] = cb;
+      }
+      topbarCheckboxes = checkboxes as typeof topbarCheckboxes;
 
     } else if (section === 'shortcuts') {
       renderShortcutsSection(content);
@@ -777,6 +828,17 @@ export function showPreferencesModal(): void {
         gitPanel: sidebarCheckboxes.gitPanel.checked,
         sessionHistory: sidebarCheckboxes.sessionHistory.checked,
         readinessSection: sidebarCheckboxes.readinessSection.checked,
+      });
+    }
+    if (topbarCheckboxes) {
+      appState.setPreference('topbarItems', {
+        gitStatus: topbarCheckboxes.gitStatus.checked,
+        help: topbarCheckboxes.help.checked,
+        usageStats: topbarCheckboxes.usageStats.checked,
+        toggleTerminal: topbarCheckboxes.toggleTerminal.checked,
+        mcpInspector: topbarCheckboxes.mcpInspector.checked,
+        toggleSwarm: topbarCheckboxes.toggleSwarm.checked,
+        newSession: topbarCheckboxes.newSession.checked,
       });
     }
     if (footerModeSelect) {
