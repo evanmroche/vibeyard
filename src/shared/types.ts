@@ -157,6 +157,8 @@ export interface ProjectRecord {
   readiness?: ReadinessResult;
 }
 
+export type ThemeId = 'midnight-red' | 'light' | 'solarized-dark' | 'dracula' | 'nord';
+
 export type SidebarFooterMode = 'cost' | 'window' | 'off';
 
 export interface Preferences {
