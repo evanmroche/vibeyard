@@ -6,6 +6,7 @@ import { flushState, loadState, saveStateSync } from './store';
 import { createAppMenu } from './menu';
 import { restartAndResync } from './hook-status';
 import { initProviders, getAllProviders } from './providers/registry';
+import { checkPythonAvailable } from './prerequisites';
 import { initAutoUpdater } from './auto-updater';
 import { stopGitWatcher } from './git-watcher';
 import { closeSessionWorktree } from './worktree-manager';
