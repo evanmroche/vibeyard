@@ -10,6 +10,8 @@ import {
   spawnTerminal,
   destroyTerminal,
   getTerminalInstance,
+  setAwaitingSetup,
+  setTerminalProjectPath,
 } from './terminal-pane.js';
 import {
   createInspectorPane,
@@ -97,8 +99,8 @@ export function initSplitLayout(): void {
   });
 }
 
-function onSessionAdded(data: unknown): void {
-  const { session } = data as { projectId: string; session: { id: string; type?: string; cliSessionId: string | null; providerId?: string; args?: string; diffFilePath?: string; diffArea?: string; worktreePath?: string; fileReaderPath?: string; fileReaderLine?: number; browserTabUrl?: string } };
+async function onSessionAdded(data: unknown): Promise<void> {
+  const { projectId, session } = data as { projectId: string; session: { id: string; name: string; type?: string; cliSessionId: string | null; providerId?: string; args?: string; diffFilePath?: string; diffArea?: string; worktreePath?: string; fileReaderPath?: string; fileReaderLine?: number; browserTabUrl?: string } };
   const project = appState.activeProject;
   if (!project) return;
 
@@ -118,8 +120,44 @@ function onSessionAdded(data: unknown): void {
     createBrowserTabPane(session.id, session.browserTabUrl);
     renderLayout();
   } else {
-    // Create and spawn immediately
-    createTerminalPane(session.id, project.path, session.cliSessionId, !!session.cliSessionId, session.args || '', (session.providerId as import('../../shared/types').ProviderId) || 'claude', project.id);
+    // CLI session. The terminal pane must be created SYNCHRONOUSLY before any
+    // await — `addSession` emits `session-changed` immediately after
+    // `session-added`, and the resulting `renderLayout()` call would otherwise
+    // race ahead, create the instance itself with `project.path`, and queue a
+    // RAF spawn that fires before we resume. Instead we create the instance
+    // up front, gate it with `awaitingSetup`, then patch `projectPath` once
+    // the worktree is ready.
+    const shouldCreateWorktree =
+      appState.preferences.worktreePerSession === true
+      && !session.worktreePath
+      && !session.cliSessionId;
+
+    const initialCwd = session.worktreePath ?? project.path;
+    createTerminalPane(
+      session.id,
+      initialCwd,
+      session.cliSessionId,
+      !!session.cliSessionId,
+      session.args || '',
+      (session.providerId as import('../../shared/types').ProviderId) || 'claude',
+      project.id,
+    );
+
+    if (shouldCreateWorktree) {
+      setAwaitingSetup(session.id, true);
+      try {
+        const result = await window.vibeyard.worktree.create(project.path, session.id, session.name);
+        if (result) {
+          setTerminalProjectPath(session.id, result.worktreePath);
+          appState.updateSessionWorktree(projectId, session.id, result.worktreePath, result.branchName, result.baseBranch);
+        }
+      } catch (err) {
+        console.warn('[worktree] create failed, falling back to project root:', err);
+      } finally {
+        setAwaitingSetup(session.id, false);
+      }
+    }
+
     renderLayout();
 
     // Spawn after layout is rendered so terminal has dimensions
@@ -130,8 +168,16 @@ function onSessionAdded(data: unknown): void {
   }
 }
 
-function onSessionRemoved(data: unknown): void {
-  const { sessionId } = data as { projectId: string; sessionId: string };
+async function onSessionRemoved(data: unknown): Promise<void> {
+  const payload = data as {
+    projectId: string;
+    sessionId: string;
+    worktreePath?: string;
+    worktreeBranch?: string;
+    worktreeBaseBranch?: string;
+    sessionName?: string;
+  };
+  const { sessionId } = payload;
   if (getFileReaderInstance(sessionId)) {
     destroyFileReaderPane(sessionId);
   } else if (getFileViewerInstance(sessionId)) {
@@ -147,6 +193,63 @@ function onSessionRemoved(data: unknown): void {
     destroyTerminal(sessionId);
   }
   renderLayout();
+
+  // Fire-and-forget worktree cleanup for CLI sessions that had a worktree attached.
+  if (payload.worktreePath && payload.worktreeBranch && payload.worktreeBaseBranch) {
+    const project = appState.projects.find(p => p.id === payload.projectId);
+    if (!project) return;
+    try {
+      const result = await window.vibeyard.worktree.close(
+        project.path,
+        payload.worktreePath,
+        payload.worktreeBranch,
+        payload.worktreeBaseBranch,
+        payload.sessionName ?? 'session',
+      );
+      if (result.status === 'preserved') {
+        showWorktreePreservedToast(result.worktreePath ?? payload.worktreePath, result.reason);
+      } else if (result.status === 'merged' && result.reason !== 'no changes') {
+        console.info(`[worktree] ${result.reason}`);
+      }
+    } catch (err) {
+      console.warn('[worktree] close failed:', err);
+    }
+  }
+}
+
+/**
+ * Non-blocking toast shown when a session's worktree couldn't be auto-merged.
+ * Appended to document.body, auto-dismisses after 12 seconds or on click.
+ */
+function showWorktreePreservedToast(worktreePath: string, reason: string): void {
+  const toast = document.createElement('div');
+  toast.className = 'worktree-toast';
+
+  const title = document.createElement('div');
+  title.className = 'worktree-toast-title';
+  title.textContent = 'Worktree preserved';
+
+  const reasonEl = document.createElement('div');
+  reasonEl.className = 'worktree-toast-reason';
+  reasonEl.textContent = reason;
+
+  const pathEl = document.createElement('div');
+  pathEl.className = 'worktree-toast-path';
+  pathEl.textContent = worktreePath;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'worktree-toast-close';
+  closeBtn.textContent = '\u00D7';
+  closeBtn.setAttribute('aria-label', 'Dismiss');
+  closeBtn.addEventListener('click', () => toast.remove());
+
+  toast.appendChild(title);
+  toast.appendChild(reasonEl);
+  toast.appendChild(pathEl);
+  toast.appendChild(closeBtn);
+
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 12000);
 }
 
 export function renderLayout(): void {
@@ -190,7 +293,7 @@ export function renderLayout(): void {
       }
     } else {
       if (!getTerminalInstance(session.id)) {
-        createTerminalPane(session.id, project.path, session.cliSessionId, !!session.cliSessionId, session.args || '', session.providerId || 'claude', project.id);
+        createTerminalPane(session.id, session.worktreePath ?? project.path, session.cliSessionId, !!session.cliSessionId, session.args || '', session.providerId || 'claude', project.id);
       }
     }
   }

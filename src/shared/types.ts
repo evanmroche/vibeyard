@@ -33,6 +33,20 @@ export interface GitWorktree {
   isBare: boolean;
 }
 
+export interface WorktreeCreateResult {
+  worktreePath: string;
+  branchName: string;
+  baseBranch: string;
+}
+
+export type WorktreeCloseStatus = 'merged' | 'skipped' | 'preserved';
+
+export interface WorktreeCloseResult {
+  status: WorktreeCloseStatus;
+  reason: string;
+  worktreePath?: string;
+}
+
 export interface GitFileEntry {
   path: string;
   status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
@@ -82,6 +96,8 @@ export interface SessionRecord {
   diffFilePath?: string;
   diffArea?: string;
   worktreePath?: string;
+  worktreeBranch?: string;
+  worktreeBaseBranch?: string;
   fileReaderPath?: string;
   fileReaderLine?: number;
   createdAt: string;
@@ -148,6 +164,7 @@ export interface Preferences {
   sessionHistoryEnabled: boolean;
   insightsEnabled: boolean;
   autoTitleEnabled: boolean;
+  worktreePerSession?: boolean;
   defaultProvider?: ProviderId;
   statusLineConsent?: 'granted' | 'declined' | null;
   keybindings?: Record<string, string>;

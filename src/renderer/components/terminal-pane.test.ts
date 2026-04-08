@@ -229,6 +229,67 @@ describe('terminal pending prompt injection', () => {
   });
 });
 
+describe('terminal awaitingSetup gate', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+
+    vi.stubGlobal('document', new FakeDocument());
+    vi.stubGlobal('window', makeWindowStub());
+    vi.stubGlobal('navigator', { clipboard: { writeText: mockClipboardWrite } });
+  });
+
+  // Regression: when worktreePerSession is enabled, the session-added handler
+  // awaits worktree creation while session-changed synchronously queues a
+  // spawnTerminal RAF. Without the awaitingSetup gate, that RAF fires before
+  // the worktree IPC resolves and spawns the PTY in the project root with the
+  // base branch instead of the session worktree.
+  it('bails out of spawnTerminal while awaitingSetup is true', async () => {
+    const { createTerminalPane, setAwaitingSetup, spawnTerminal } = await import('./terminal-pane.js');
+    const mockPtyCreate = (window as any).vibeyard.pty.create;
+
+    const instance = createTerminalPane('s1', '/project', null, false, '', 'claude');
+    setAwaitingSetup('s1', true);
+
+    await spawnTerminal('s1');
+
+    expect(mockPtyCreate).not.toHaveBeenCalled();
+    expect(instance.spawned).toBe(false);
+  });
+
+  it('spawns with the patched projectPath after awaitingSetup clears', async () => {
+    const { createTerminalPane, setAwaitingSetup, setTerminalProjectPath, spawnTerminal } = await import('./terminal-pane.js');
+    const mockPtyCreate = (window as any).vibeyard.pty.create;
+
+    // Simulate the onSessionAdded flow: create pane with project root, lock
+    // spawning, later patch cwd to the worktree path and release the lock.
+    createTerminalPane('s2', '/project', null, false, '', 'claude');
+    setAwaitingSetup('s2', true);
+
+    // Early RAF from renderLayout — must be a no-op.
+    await spawnTerminal('s2');
+    expect(mockPtyCreate).not.toHaveBeenCalled();
+
+    // Worktree IPC resolves — patch cwd and release the lock.
+    setTerminalProjectPath('s2', '/project/.vibeyard-worktrees/s2');
+    setAwaitingSetup('s2', false);
+
+    await spawnTerminal('s2');
+
+    expect(mockPtyCreate).toHaveBeenCalledTimes(1);
+    expect(mockPtyCreate).toHaveBeenCalledWith(
+      's2',
+      '/project/.vibeyard-worktrees/s2',
+      null,
+      false,
+      '',
+      'claude',
+      undefined,
+    );
+  });
+});
+
 describe('terminal Ctrl+Shift+C clipboard copy', () => {
   beforeEach(() => {
     vi.resetModules();

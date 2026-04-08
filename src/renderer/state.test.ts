@@ -487,7 +487,7 @@ describe('removeSession()', () => {
     appState.on('session-removed', removedCb);
     appState.on('session-changed', changedCb);
     appState.removeSession(project.id, session.id);
-    expect(removedCb).toHaveBeenCalledWith({ projectId: project.id, sessionId: session.id });
+    expect(removedCb).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id, sessionId: session.id }));
     expect(changedCb).toHaveBeenCalled();
   });
 });

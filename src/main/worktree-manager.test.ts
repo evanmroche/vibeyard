@@ -1,0 +1,276 @@
+import { vi } from 'vitest';
+import type { ExecFileException } from 'child_process';
+
+vi.mock('child_process', () => ({
+  execFile: vi.fn(),
+}));
+
+vi.mock('fs', () => ({
+  existsSync: vi.fn(),
+  statSync: vi.fn(),
+  readFileSync: vi.fn(),
+  writeFileSync: vi.fn(),
+  mkdirSync: vi.fn(),
+}));
+
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import { createSessionWorktree, closeSessionWorktree } from './worktree-manager';
+
+const mockExecFile = vi.mocked(execFile);
+const mockFs = vi.mocked(fs);
+
+type ExecCall = { args: string[]; cwd: string };
+let calls: ExecCall[] = [];
+
+/**
+ * Queue a git call response. The matcher inspects the next expected call's
+ * arg-array (by deep equality against the first N elements) and fires the
+ * callback with the given (err, stdout).
+ *
+ * Because the production code issues calls in a deterministic order, we just
+ * pop from a FIFO — each test declares the sequence of expected outputs.
+ */
+interface Response { err: ExecFileException | null; stdout: string }
+let queue: Response[] = [];
+
+function queueResponse(err: ExecFileException | null, stdout: string): void {
+  queue.push({ err, stdout });
+}
+
+function fail(message: string): ExecFileException {
+  const e = new Error(message) as ExecFileException;
+  return e;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  calls = [];
+  queue = [];
+  mockExecFile.mockImplementation(((cmd: string, args: string[], opts: { cwd: string }, cb: (err: ExecFileException | null, stdout: string) => void) => {
+    calls.push({ args, cwd: opts.cwd });
+    const resp = queue.shift();
+    if (!resp) {
+      cb(fail(`unexpected extra call: git ${args.join(' ')} (in ${opts.cwd})`), '');
+      return undefined as never;
+    }
+    cb(resp.err, resp.stdout);
+    return undefined as never;
+  }) as unknown as typeof execFile);
+
+  // Default fs mocks — tests override as needed
+  mockFs.existsSync.mockReturnValue(false);
+  mockFs.statSync.mockImplementation(() => ({ isDirectory: () => true, isFile: () => false }) as unknown as fs.Stats);
+  mockFs.readFileSync.mockReturnValue('');
+  mockFs.writeFileSync.mockReturnValue(undefined);
+  mockFs.mkdirSync.mockReturnValue(undefined);
+});
+
+describe('createSessionWorktree', () => {
+  it('creates a worktree on the current branch with a slugified name', async () => {
+    queueResponse(null, '');                 // rev-parse --is-inside-work-tree
+    queueResponse(null, 'main\n');           // symbolic-ref --short HEAD
+    queueResponse(null, '');                 // worktree add
+
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      if (s.endsWith('/exclude')) return false;
+      return false;
+    });
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234-5678-90ab-cdef', 'Fix Login Bug');
+
+    expect(result).not.toBeNull();
+    expect(result!.baseBranch).toBe('main');
+    expect(result!.worktreePath).toBe('/repo/.vibeyard-worktrees/abcdef1234-5678-90ab-cdef');
+    expect(result!.branchName).toBe('vibeyard/abcdef12-fix-login-bug');
+
+    // Verify the worktree add call
+    const addCall = calls.find(c => c.args[0] === 'worktree' && c.args[1] === 'add');
+    expect(addCall).toBeDefined();
+    expect(addCall!.args).toEqual([
+      'worktree',
+      'add',
+      '-b',
+      'vibeyard/abcdef12-fix-login-bug',
+      '/repo/.vibeyard-worktrees/abcdef1234-5678-90ab-cdef',
+    ]);
+
+    // Verify exclude file was written
+    expect(mockFs.writeFileSync).toHaveBeenCalled();
+    const writeArgs = mockFs.writeFileSync.mock.calls[0];
+    expect(String(writeArgs[1])).toContain('.vibeyard-worktrees/');
+  });
+
+  it('returns null when the project is not a git repo', async () => {
+    queueResponse(fail('not a git repo'), '');
+    const result = await createSessionWorktree('/notarepo', 'id', 'name');
+    expect(result).toBeNull();
+  });
+
+  it('returns null when HEAD is detached', async () => {
+    queueResponse(null, '');                             // rev-parse --is-inside-work-tree OK
+    queueResponse(fail('fatal: ref HEAD is not a symbolic ref'), '');  // symbolic-ref fails
+    const result = await createSessionWorktree('/repo', 'id', 'name');
+    expect(result).toBeNull();
+  });
+
+  it('falls back to id-only branch when name slug is empty', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    mockFs.existsSync.mockReturnValue(true);
+    mockFs.readFileSync.mockReturnValue('');
+
+    const result = await createSessionWorktree('/repo', '12345678-aaaa', '___');
+    expect(result!.branchName).toBe('vibeyard/12345678');
+  });
+
+  it('idempotently skips exclude write when entry already present', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      return s.endsWith('/.git') || s.endsWith('/info') || s.endsWith('/exclude');
+    });
+    mockFs.readFileSync.mockReturnValue('.vibeyard-worktrees/\n');
+
+    await createSessionWorktree('/repo', 'id', 'name');
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled();
+  });
+
+  it('cleans up and returns null if worktree add fails', async () => {
+    queueResponse(null, '');                          // rev-parse
+    queueResponse(null, 'main\n');                    // symbolic-ref
+    queueResponse(fail('worktree add failed'), '');   // worktree add fails
+    queueResponse(null, '');                          // cleanup worktree remove
+    queueResponse(null, '');                          // cleanup branch -D
+    mockFs.existsSync.mockReturnValue(true);
+    mockFs.readFileSync.mockReturnValue('.vibeyard-worktrees/\n');
+
+    const result = await createSessionWorktree('/repo', 'id12345-aaaa', 'name');
+    expect(result).toBeNull();
+  });
+});
+
+describe('closeSessionWorktree', () => {
+  const wt = '/repo/.vibeyard-worktrees/sess1';
+
+  it('returns skipped when worktree directory is missing', async () => {
+    mockFs.existsSync.mockReturnValue(false);
+    queueResponse(null, ''); // best-effort branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('already gone');
+  });
+
+  it('prunes cleanly when there are no commits ahead of base', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');         // status --porcelain (empty)
+    queueResponse(null, '0\n');      // rev-list --count
+    queueResponse(null, '');         // worktree remove
+    queueResponse(null, '');         // branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('merged');
+    expect(result.reason).toBe('no changes');
+  });
+
+  it('auto-commits WIP and merges cleanly when base branch is checked out in project root', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M file.ts\n'); // status --porcelain (dirty)
+    queueResponse(null, '');             // add -A
+    queueResponse(null, '');             // commit
+    queueResponse(null, '2\n');          // rev-list --count
+    queueResponse(null, '');             // merge baseBranch (clean)
+    queueResponse(null, 'main\n');       // symbolic-ref --short HEAD (project root)
+    queueResponse(null, '');             // status --porcelain (project root clean)
+    queueResponse(null, '');             // merge --ff-only
+    queueResponse(null, '');             // worktree remove
+    queueResponse(null, '');             // branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('merged');
+    expect(result.reason).toContain('2 commits merged into main');
+  });
+
+  it('falls back to -X ours when first merge attempt conflicts', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');           // status (clean)
+    queueResponse(null, '1\n');        // rev-list
+    queueResponse(fail('CONFLICT'), ''); // merge (fails)
+    queueResponse(null, '');           // merge --abort
+    queueResponse(null, '');           // merge -X ours (succeeds)
+    queueResponse(null, 'main\n');     // symbolic-ref HEAD
+    queueResponse(null, '');           // status (project root clean)
+    queueResponse(null, '');           // merge --ff-only
+    queueResponse(null, '');           // worktree remove
+    queueResponse(null, '');           // branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('merged');
+  });
+
+  it('preserves when -X ours also fails', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');
+    queueResponse(null, '1\n');
+    queueResponse(fail('CONFLICT'), '');
+    queueResponse(null, '');             // abort
+    queueResponse(fail('CONFLICT'), ''); // -X ours also fails
+    queueResponse(null, '');             // second abort
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('unresolvable merge conflict');
+    expect(result.worktreePath).toBe(wt);
+  });
+
+  it('preserves when project root has uncommitted changes on base branch', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');          // status (clean)
+    queueResponse(null, '1\n');       // rev-list
+    queueResponse(null, '');          // merge baseBranch
+    queueResponse(null, 'main\n');    // symbolic-ref HEAD
+    queueResponse(null, ' M other.ts\n'); // project root status (dirty)
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('project root has uncommitted changes');
+  });
+
+  it('uses update-ref path when base branch is not checked out in project root', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');          // status
+    queueResponse(null, '3\n');       // rev-list
+    queueResponse(null, '');          // merge baseBranch
+    queueResponse(null, 'feature\n'); // symbolic-ref HEAD (not main)
+    queueResponse(null, 'deadbeef1234\n'); // rev-parse HEAD of worktree
+    queueResponse(null, '');          // update-ref
+    queueResponse(null, '');          // worktree remove
+    queueResponse(null, '');          // branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('merged');
+
+    // Verify update-ref was called with the correct args
+    const updateRefCall = calls.find(c => c.args[0] === 'update-ref');
+    expect(updateRefCall).toBeDefined();
+    expect(updateRefCall!.args).toEqual(['update-ref', 'refs/heads/main', 'deadbeef1234']);
+  });
+
+  it('preserves when auto-commit fails', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M file.ts\n'); // status (dirty)
+    queueResponse(fail('index lock'), ''); // add -A fails
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('auto-commit');
+  });
+});

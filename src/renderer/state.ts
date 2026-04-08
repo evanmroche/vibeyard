@@ -40,6 +40,7 @@ const defaultPreferences: Preferences = {
   sessionHistoryEnabled: true,
   insightsEnabled: true,
   autoTitleEnabled: true,
+  worktreePerSession: false,
   readinessExcludedProviders: [],
   sidebarViews: { configSections: true, gitPanel: true, sessionHistory: true, costFooter: true, readinessSection: true },
 };
@@ -498,6 +499,16 @@ class AppState {
       }
     }
 
+    // Capture worktree fields before deletion so the session-removed listener can clean up
+    const worktreeFields = session
+      ? {
+          worktreePath: session.worktreePath,
+          worktreeBranch: session.worktreeBranch,
+          worktreeBaseBranch: session.worktreeBaseBranch,
+          sessionName: session.name,
+        }
+      : {};
+
     const closingIndex = project.sessions.findIndex((s) => s.id === sessionId);
     project.sessions = project.sessions.filter((s) => s.id !== sessionId);
     this.pruneNav(sessionId);
@@ -509,7 +520,7 @@ class AppState {
     // Also remove from split/swarm panes
     project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== sessionId);
     this.persist();
-    this.emit('session-removed', { projectId, sessionId });
+    this.emit('session-removed', { projectId, sessionId, ...worktreeFields });
     this.emit('session-changed');
   }
 
@@ -659,6 +670,16 @@ class AppState {
   /** @deprecated Use updateSessionCliId */
   updateSessionClaudeId(projectId: string, sessionId: string, claudeSessionId: string): void {
     this.updateSessionCliId(projectId, sessionId, claudeSessionId);
+  }
+
+  updateSessionWorktree(projectId: string, sessionId: string, worktreePath: string, branch: string, baseBranch: string): void {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    const session = project?.sessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    session.worktreePath = worktreePath;
+    session.worktreeBranch = branch;
+    session.worktreeBaseBranch = baseBranch;
+    this.persist();
   }
 
   hasSession(sessionId: string): boolean {

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 
@@ -65,6 +65,10 @@ export interface VibeyardApi {
     createBranch(path: string, branch: string): Promise<void>;
     watchProject(path: string): void;
     onChanged(callback: () => void): () => void;
+  };
+  worktree: {
+    create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
+    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string): Promise<WorktreeCloseResult>;
   };
   update: {
     checkNow(): Promise<void>;
@@ -208,6 +212,12 @@ const api: VibeyardApi = {
     createBranch: (path: string, branch: string) => ipcRenderer.invoke('git:createBranch', path, branch),
     watchProject: (path: string) => ipcRenderer.send('git:watchProject', path),
     onChanged: (callback: () => void) => onChannel('git:changed', callback),
+  },
+  worktree: {
+    create: (projectPath: string, sessionId: string, sessionName: string) =>
+      ipcRenderer.invoke('worktree:create', projectPath, sessionId, sessionName),
+    close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string) =>
+      ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),
