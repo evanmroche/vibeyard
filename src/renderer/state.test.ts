@@ -2283,4 +2283,34 @@ describe('preservedWorktrees', () => {
     appState.removePreservedWorktree('does-not-exist');
     expect(cb).not.toHaveBeenCalled();
   });
+
+  // Shape-parity guard: main.ts's closeAllSessionWorktreesOnQuit writes
+  // PreservedWorktreeRecord directly into state.preservedWorktrees without
+  // going through appState. If its constructed shape ever drifts from what
+  // the renderer reads back, persisted warnings silently disappear on
+  // relaunch. This test pins the exact field set main.ts emits.
+  it('round-trips a record written directly by the main-process quit handler', async () => {
+    const mainWritten = {
+      sessionId: 's1',
+      projectId: 'p1',
+      sessionName: 'feature work',
+      worktreePath: '/proj/.vibeyard-worktrees/s1',
+      branchName: 'vibeyard/s1-feature',
+      baseBranch: 'main',
+      reason: 'unresolvable merge conflict',
+      preservedAt: '2026-04-09T12:00:00.000Z',
+    };
+    mockLoad.mockResolvedValue({
+      version: 1,
+      projects: [],
+      activeProjectId: null,
+      preferences: {},
+      preservedWorktrees: [mainWritten],
+    });
+    await appState.load();
+
+    const got = appState.getPreservedWorktrees();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toEqual(mainWritten);
+  });
 });

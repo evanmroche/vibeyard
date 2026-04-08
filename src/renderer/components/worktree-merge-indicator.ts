@@ -37,6 +37,7 @@ let currentMode: IndicatorMode = 'hidden';
 let currentTitle = '';
 let offMergeChange: (() => void) | null = null;
 let offPreservedChange: (() => void) | null = null;
+let offStateLoaded: (() => void) | null = null;
 
 function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
   const span = document.createElement('span');
@@ -258,6 +259,10 @@ export function initWorktreeMergeIndicator(): void {
 
   offMergeChange = onMergeChange(renderIndicator);
   offPreservedChange = appState.on('preserved-worktrees-changed', renderIndicator);
+  // State is loaded AFTER this init runs (see renderer/index.ts), so the
+  // first renderIndicator() below sees an empty preservedWorktrees. Re-render
+  // once state-loaded fires so persisted conflicts surface on startup.
+  offStateLoaded = appState.on('state-loaded', renderIndicator);
   renderIndicator();
 }
 
@@ -271,6 +276,10 @@ export function _resetForTesting(): void {
   if (offPreservedChange) {
     offPreservedChange();
     offPreservedChange = null;
+  }
+  if (offStateLoaded) {
+    offStateLoaded();
+    offStateLoaded = null;
   }
   if (indicatorEl) {
     indicatorEl.remove();

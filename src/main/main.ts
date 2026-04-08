@@ -134,6 +134,9 @@ let quitInProgress = false;
 /**
  * Close every persisted session worktree sequentially; clear fields on
  * merged/skipped, preserve on conflict so the user can resume next launch.
+ * Preserved conflicts are appended to state.preservedWorktrees (deduped by
+ * sessionId) so the topbar merge indicator can surface them on relaunch —
+ * mirrors the renderer-side addPreservedWorktree semantics in state.ts.
  */
 async function closeAllSessionWorktreesOnQuit(): Promise<void> {
   const state = loadState();
@@ -144,12 +147,15 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
       if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
         continue;
       }
+      const branchName = session.worktreeBranch;
+      const baseBranch = session.worktreeBaseBranch;
+      const worktreePath = session.worktreePath;
       try {
         const result = await closeSessionWorktree(
           project.path,
-          session.worktreePath,
-          session.worktreeBranch,
-          session.worktreeBaseBranch,
+          worktreePath,
+          branchName,
+          baseBranch,
           session.name,
           session.providerId ?? 'claude',
         );
@@ -158,9 +164,32 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
           delete session.worktreePath;
           delete session.worktreeBranch;
           delete session.worktreeBaseBranch;
+          // Clear any stale preserved record for this session from a previous
+          // quit — if a prior attempt was preserved but this one succeeded,
+          // the warning should not linger.
+          if (state.preservedWorktrees) {
+            state.preservedWorktrees = state.preservedWorktrees.filter(
+              r => r.sessionId !== session.id,
+            );
+          }
           mutated = true;
         } else {
           console.warn(`[worktree] ${session.name}: preserved — ${result.reason}`);
+          if (!state.preservedWorktrees) state.preservedWorktrees = [];
+          state.preservedWorktrees = [
+            ...state.preservedWorktrees.filter(r => r.sessionId !== session.id),
+            {
+              sessionId: session.id,
+              projectId: project.id,
+              sessionName: session.name,
+              worktreePath: result.worktreePath ?? worktreePath,
+              branchName,
+              baseBranch,
+              reason: result.reason,
+              preservedAt: new Date().toISOString(),
+            },
+          ];
+          mutated = true;
         }
       } catch (err) {
         console.warn(`[worktree] ${session.name}: close failed:`, err);
