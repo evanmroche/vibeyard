@@ -11,10 +11,11 @@ type SidebarViewsShape = Partial<NonNullable<Preferences['sidebarViews']>> & { c
  *
  * Migrations applied (in order):
  *   1. Legacy `sidebarViews.costFooter` boolean → new `sidebarFooterMode` enum.
- *   2. Default-preferences merge for forward compatibility.
- *   3. Deprecated `configSections: false` toggle fans out to per-feature flags
+ *   2. Removed-field cleanup (e.g. `windowUsageTokenBudget`).
+ *   3. Default-preferences merge for forward compatibility.
+ *   4. Deprecated `configSections: false` toggle fans out to per-feature flags
  *      when none of the new flags are present yet.
- *   4. Duplicate archived session IDs (caused by `/clear` creating two entries
+ *   5. Duplicate archived session IDs (caused by `/clear` creating two entries
  *      with the same id) are reissued with fresh UUIDs.
  */
 export function migrateLoadedState(loaded: PersistedState): void {
@@ -24,6 +25,11 @@ export function migrateLoadedState(loaded: PersistedState): void {
       loaded.preferences.sidebarFooterMode = legacyViews.costFooter ? 'cost' : 'off';
     }
     delete legacyViews.costFooter;
+  }
+
+  // Drop the removed `windowUsageTokenBudget` field from persisted state.
+  if (loaded.preferences) {
+    delete (loaded.preferences as unknown as Record<string, unknown>).windowUsageTokenBudget;
   }
 
   // Merge defaults for forward compatibility with old state files

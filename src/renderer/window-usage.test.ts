@@ -26,8 +26,19 @@ function makeBlock(totalTokens: number, endsAt: string = '2026-04-08T18:00:00Z')
   };
 }
 
-function makeSnapshot(block: ClaudeUsageBlock | null, historicalMax = 0): ClaudeUsageSnapshot {
-  return { currentBlock: block, historicalMaxTokens: historicalMax, computedAt: new Date().toISOString() };
+function makeSnapshot(
+  block: ClaudeUsageBlock | null,
+  historicalMax = 0,
+  apiOverride: Partial<Pick<ClaudeUsageSnapshot, 'fiveHourUtilization' | 'fiveHourResetsAt' | 'apiError'>> = {},
+): ClaudeUsageSnapshot {
+  return {
+    currentBlock: block,
+    historicalMaxTokens: historicalMax,
+    computedAt: new Date().toISOString(),
+    fiveHourUtilization: apiOverride.fiveHourUtilization ?? null,
+    fiveHourResetsAt: apiOverride.fiveHourResetsAt ?? null,
+    apiError: apiOverride.apiError ?? null,
+  };
 }
 
 beforeEach(() => {
@@ -36,38 +47,47 @@ beforeEach(() => {
 
 describe('computePercentage', () => {
   it('returns 0 for null snapshot', () => {
-    expect(computePercentage(null, null)).toBe(0);
+    expect(computePercentage(null)).toBe(0);
   });
 
-  it('returns 0 when no current block', () => {
-    expect(computePercentage(makeSnapshot(null), null)).toBe(0);
+  it('returns 0 when no current block and no API data', () => {
+    expect(computePercentage(makeSnapshot(null))).toBe(0);
   });
 
-  it('uses the configured budget override when provided', () => {
-    const snap = makeSnapshot(makeBlock(50_000), 200_000);
-    // 50_000 / 100_000 = 50%, ignoring historicalMax of 200_000
-    expect(computePercentage(snap, 100_000)).toBe(50);
+  it('prefers Anthropic API utilization over historical max', () => {
+    // currentBlock/historicalMax would yield 75%, but API says 20% — API wins.
+    const snap = makeSnapshot(makeBlock(150_000), 200_000, { fiveHourUtilization: 20 });
+    expect(computePercentage(snap)).toBe(20);
   });
 
-  it('falls back to historical max when no override', () => {
-    const snap = makeSnapshot(makeBlock(75_000), 150_000);
-    expect(computePercentage(snap, null)).toBe(50);
+  it('auto-scales API utilization in 0–1 range to 0–100', () => {
+    const snap = makeSnapshot(makeBlock(1), 0, { fiveHourUtilization: 0.42 });
+    expect(computePercentage(snap)).toBeCloseTo(42, 5);
   });
 
-  it('falls back to DEFAULT_TOKEN_BUDGET when historical max is zero', () => {
-    const snap = makeSnapshot(makeBlock(DEFAULT_TOKEN_BUDGET / 2), 0);
-    expect(computePercentage(snap, null)).toBe(50);
+  it('clamps API utilization above 100', () => {
+    const snap = makeSnapshot(makeBlock(1), 0, { fiveHourUtilization: 150 });
+    expect(computePercentage(snap)).toBe(100);
   });
 
-  it('clamps above 100', () => {
+  it('uses API utilization even when there is no current block', () => {
+    const snap = makeSnapshot(null, 0, { fiveHourUtilization: 33.3 });
+    expect(computePercentage(snap)).toBeCloseTo(33.3, 5);
+  });
+
+  it('falls back to historical max when API utilization is unavailable', () => {
+    const snap = makeSnapshot(makeBlock(75_000), 150_000, { apiError: 'no-credentials' });
+    expect(computePercentage(snap)).toBe(50);
+  });
+
+  it('falls back to DEFAULT_TOKEN_BUDGET when both API and historical max are unavailable', () => {
+    const snap = makeSnapshot(makeBlock(DEFAULT_TOKEN_BUDGET / 2), 0, { apiError: 'no-credentials' });
+    expect(computePercentage(snap)).toBe(50);
+  });
+
+  it('clamps the fallback ratio above 100', () => {
     const snap = makeSnapshot(makeBlock(500_000), 100_000);
-    expect(computePercentage(snap, null)).toBe(100);
-  });
-
-  it('ignores a zero or negative budget override', () => {
-    const snap = makeSnapshot(makeBlock(DEFAULT_TOKEN_BUDGET / 4), 0);
-    expect(computePercentage(snap, 0)).toBe(25);
-    expect(computePercentage(snap, -1)).toBe(25);
+    expect(computePercentage(snap)).toBe(100);
   });
 });
 
@@ -137,6 +157,9 @@ describe('polling + listeners', () => {
             currentBlock: makeBlock(1000),
             historicalMaxTokens: 5000,
             computedAt: new Date().toISOString(),
+            fiveHourUtilization: null,
+            fiveHourResetsAt: null,
+            apiError: null,
           }),
         },
       },

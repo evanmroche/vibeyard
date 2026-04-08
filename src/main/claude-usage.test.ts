@@ -11,8 +11,20 @@ vi.mock('os', () => ({
   homedir: () => '/home/test',
 }));
 
+// Keep tests focused on block-building — stub the OAuth API fetcher so we don't
+// hit the network or touch platform credentials.
+vi.mock('./claude-oauth-usage', () => ({
+  getOauthUsage: vi.fn().mockResolvedValue({
+    fiveHourUtilization: null,
+    fiveHourResetsAt: null,
+    error: 'no-credentials' as const,
+  }),
+  _resetForTesting: vi.fn(),
+}));
+
 import * as fs from 'fs';
 import { getUsageSnapshot, _resetForTesting } from './claude-usage';
+import { getOauthUsage } from './claude-oauth-usage';
 
 const PROJECTS_ROOT = path.join('/home/test', '.claude', 'projects');
 
@@ -107,16 +119,16 @@ afterEach(() => {
 });
 
 describe('getUsageSnapshot', () => {
-  it('returns empty snapshot when projects dir is missing', () => {
+  it('returns empty snapshot when projects dir is missing', async () => {
     vi.mocked(fs.readdirSync).mockImplementation(() => {
       throw new Error('ENOENT');
     });
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock).toBeNull();
     expect(snap.historicalMaxTokens).toBe(0);
   });
 
-  it('returns a single active block for a single recent entry', () => {
+  it('returns a single active block for a single recent entry', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -133,7 +145,7 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock).not.toBeNull();
     expect(snap.currentBlock!.totalTokens).toBe(300);
     expect(snap.currentBlock!.entryCount).toBe(1);
@@ -141,7 +153,7 @@ describe('getUsageSnapshot', () => {
     expect(snap.historicalMaxTokens).toBe(0);
   });
 
-  it('sums tokens across entries within the same 5h block', () => {
+  it('sums tokens across entries within the same 5h block', async () => {
     const now = new Date('2026-04-08T14:00:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -156,12 +168,12 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock!.totalTokens).toBe(300);
     expect(snap.currentBlock!.entryCount).toBe(2);
   });
 
-  it('splits entries separated by a >5h gap into two blocks', () => {
+  it('splits entries separated by a >5h gap into two blocks', async () => {
     const now = new Date('2026-04-08T18:00:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -176,13 +188,13 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     // Only the second block is active; the first contributes to historicalMax.
     expect(snap.currentBlock!.totalTokens).toBe(200);
     expect(snap.historicalMaxTokens).toBe(500);
   });
 
-  it('starts a new block when block start age exceeds 5h', () => {
+  it('starts a new block when block start age exceeds 5h', async () => {
     const now = new Date('2026-04-08T20:00:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -200,14 +212,14 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     // Active block should be just the 16:30 entry.
     expect(snap.currentBlock!.totalTokens).toBe(50);
     // Historical max = 200 (first block: 100+100)
     expect(snap.historicalMaxTokens).toBe(200);
   });
 
-  it('dedupes entries sharing a messageId across files', () => {
+  it('dedupes entries sharing a messageId across files', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -222,12 +234,12 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock!.totalTokens).toBe(100); // counted once
     expect(snap.currentBlock!.entryCount).toBe(1);
   });
 
-  it('skips malformed JSONL lines but parses the rest', () => {
+  it('skips malformed JSONL lines but parses the rest', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -243,12 +255,12 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock!.totalTokens).toBe(77);
     expect(snap.currentBlock!.entryCount).toBe(1);
   });
 
-  it('reuses cache when mtime is unchanged (no re-read)', () => {
+  it('reuses cache when mtime is unchanged (no re-read)', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -260,16 +272,16 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    getUsageSnapshot();
+    await getUsageSnapshot();
     const readCountAfterFirst = vi.mocked(fs.readFileSync).mock.calls.length;
-    getUsageSnapshot();
+    await getUsageSnapshot();
     const readCountAfterSecond = vi.mocked(fs.readFileSync).mock.calls.length;
 
     // Second call should NOT re-read the file (mtime unchanged).
     expect(readCountAfterSecond).toBe(readCountAfterFirst);
   });
 
-  it('re-reads a file when its mtime changes', () => {
+  it('re-reads a file when its mtime changes', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -281,7 +293,7 @@ describe('getUsageSnapshot', () => {
       },
     };
     stageFs(files);
-    getUsageSnapshot();
+    await getUsageSnapshot();
 
     // Simulate append: bump mtime + add an entry.
     files[filePath] = {
@@ -294,11 +306,11 @@ describe('getUsageSnapshot', () => {
     };
     stageFs(files);
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock!.totalTokens).toBe(35);
   });
 
-  it('drops deleted files from the cache', () => {
+  it('drops deleted files from the cache', async () => {
     const now = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -309,15 +321,15 @@ describe('getUsageSnapshot', () => {
         content: jsonlLine({ ts: '2026-04-08T12:00:00Z', messageId: 'a', input: 10 }) + '\n',
       },
     });
-    getUsageSnapshot();
+    await getUsageSnapshot();
 
     // Remove file from mock.
     stageFs({});
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock).toBeNull();
   });
 
-  it('refreshes block isActive on cache hit as `now` advances past endsAt', () => {
+  it('refreshes block isActive on cache hit as `now` advances past endsAt', async () => {
     const baseNow = new Date('2026-04-08T12:30:00Z').getTime();
     vi.setSystemTime(baseNow);
 
@@ -328,7 +340,7 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const first = getUsageSnapshot();
+    const first = await getUsageSnapshot();
     expect(first.currentBlock).not.toBeNull();
     expect(first.currentBlock!.isActive).toBe(true);
     expect(first.historicalMaxTokens).toBe(0);
@@ -336,13 +348,13 @@ describe('getUsageSnapshot', () => {
     // Advance clock past endsAt (block started at 12:00, ends at 17:00).
     vi.setSystemTime(new Date('2026-04-10T00:00:00Z').getTime());
 
-    const second = getUsageSnapshot();
+    const second = await getUsageSnapshot();
     expect(second.currentBlock).toBeNull();
     // The (now-stale) block should contribute to historical max.
     expect(second.historicalMaxTokens).toBe(500);
   });
 
-  it('marks a past-only block as inactive with historicalMax set', () => {
+  it('marks a past-only block as inactive with historicalMax set', async () => {
     const now = new Date('2026-04-10T00:00:00Z').getTime();
     vi.setSystemTime(now);
 
@@ -354,8 +366,51 @@ describe('getUsageSnapshot', () => {
       },
     });
 
-    const snap = getUsageSnapshot();
+    const snap = await getUsageSnapshot();
     expect(snap.currentBlock).toBeNull();
     expect(snap.historicalMaxTokens).toBe(999);
+  });
+
+  it('plumbs through OAuth API utilization fields from getOauthUsage', async () => {
+    const now = new Date('2026-04-08T12:30:00Z').getTime();
+    vi.setSystemTime(now);
+
+    vi.mocked(getOauthUsage).mockResolvedValueOnce({
+      fiveHourUtilization: 42.5,
+      fiveHourResetsAt: '2026-04-08T17:00:00Z',
+      error: null,
+    });
+
+    stageFs({
+      [path.join(PROJECTS_ROOT, 'p', 's.jsonl')]: {
+        mtimeMs: 1,
+        content: jsonlLine({ ts: '2026-04-08T12:00:00Z', messageId: 'a', input: 100 }) + '\n',
+      },
+    });
+
+    const snap = await getUsageSnapshot();
+    expect(snap.fiveHourUtilization).toBe(42.5);
+    expect(snap.fiveHourResetsAt).toBe('2026-04-08T17:00:00Z');
+    expect(snap.apiError).toBeNull();
+  });
+
+  it('falls back silently when the OAuth API reports no credentials', async () => {
+    const now = new Date('2026-04-08T12:30:00Z').getTime();
+    vi.setSystemTime(now);
+
+    // Default mock returns 'no-credentials' — assert the fields pass through.
+    stageFs({
+      [path.join(PROJECTS_ROOT, 'p', 's.jsonl')]: {
+        mtimeMs: 1,
+        content: jsonlLine({ ts: '2026-04-08T12:00:00Z', messageId: 'a', input: 100 }) + '\n',
+      },
+    });
+
+    const snap = await getUsageSnapshot();
+    expect(snap.fiveHourUtilization).toBeNull();
+    expect(snap.fiveHourResetsAt).toBeNull();
+    expect(snap.apiError).toBe('no-credentials');
+    // Local block-building still works as a fallback source.
+    expect(snap.currentBlock!.totalTokens).toBe(100);
   });
 });

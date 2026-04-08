@@ -34,7 +34,6 @@ export const defaultPreferences: Preferences = {
   theme: 'midnight-red',
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
-  windowUsageTokenBudget: null,
   sidebarViews: {
     mcpServers: true,
     agents: true,

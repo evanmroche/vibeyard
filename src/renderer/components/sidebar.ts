@@ -321,28 +321,40 @@ function renderCostFooter(): void {
 
 function renderWindowFooter(): void {
   const snap = getWindowSnapshot();
-  const budget = appState.preferences.windowUsageTokenBudget ?? null;
-  const pct = computePercentage(snap, budget);
+  const pct = computePercentage(snap);
   const bar = renderProgressBar(pct);
-  const remaining = snap?.currentBlock
-    ? formatTimeRemaining(snap.currentBlock.endsAt)
-    : '—';
+
+  const resetIso = snap?.fiveHourResetsAt ?? snap?.currentBlock?.endsAt ?? null;
+  const remaining = resetIso ? formatTimeRemaining(resetIso) : '—';
+  const resetLabel = resetIso ? new Date(resetIso).toLocaleTimeString() : '—';
   sidebarFooterEl.textContent = `${Math.round(pct)}% ${bar} ${remaining}`;
 
-  // Tooltip: detail on the block + denominator source.
-  if (snap?.currentBlock) {
-    const denomSource = budget && budget > 0
-      ? `budget: ${budget.toLocaleString()} tokens`
-      : snap.historicalMaxTokens > 0
-        ? `auto (historical max: ${snap.historicalMaxTokens.toLocaleString()})`
-        : 'auto (default 220,000)';
+  const usingApi = typeof snap?.fiveHourUtilization === 'number'
+    && Number.isFinite(snap.fiveHourUtilization);
+
+  if (usingApi) {
+    sidebarFooterEl.title =
+      `5h window · ${Math.round(pct)}% used (Anthropic API)\n` +
+      `Resets ${resetLabel}\n` +
+      `Click to switch to Off`;
+  } else if (snap?.currentBlock) {
+    const denomSource = snap.historicalMaxTokens > 0
+      ? `historical max: ${snap.historicalMaxTokens.toLocaleString()}`
+      : 'default 220,000';
     const started = new Date(snap.currentBlock.startedAt).toLocaleTimeString();
-    const ends = new Date(snap.currentBlock.endsAt).toLocaleTimeString();
+    // Only nudge the user to sign in if the API *failed* — a successful 200
+    // with a missing `utilization` field shouldn't advertise a credential issue.
+    const signInHint = snap.apiError === 'no-credentials'
+      ? '\nSign in to Claude for exact usage'
+      : '';
     sidebarFooterEl.title =
       `5h window · ${snap.currentBlock.totalTokens.toLocaleString()} tokens\n` +
-      `Started ${started} · resets ${ends}\n` +
-      `Denominator: ${denomSource}\n` +
+      `Started ${started} · resets ${resetLabel}\n` +
+      `Fallback (${denomSource})${signInHint}\n` +
       `Click to switch to Off`;
+  } else if (snap?.apiError === 'no-credentials') {
+    sidebarFooterEl.title =
+      'No 5h window data · sign in to Claude Code to enable\nClick to switch to Off';
   } else {
     sidebarFooterEl.title = 'No active 5h window · Click to switch to Off';
   }

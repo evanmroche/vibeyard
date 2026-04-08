@@ -77,7 +77,6 @@ export function showPreferencesModal(): void {
     readinessSection: HTMLInputElement;
   } | null = null;
   let footerModeSelect: CustomSelectInstance | null = null;
-  let windowBudgetInput: HTMLInputElement | null = null;
   let activeRecorder: { cleanup: () => void } | null = null;
 
   function cleanupRecorder() {
@@ -301,30 +300,6 @@ export function showPreferencesModal(): void {
       footerRow.appendChild(footerLabel);
       footerRow.appendChild(footerModeSelect.element);
       content.appendChild(footerRow);
-
-      // Conditional token budget input — only visible when footer mode is 'window'.
-      const budgetRow = document.createElement('div');
-      budgetRow.className = 'modal-toggle-field';
-      const budgetLabel = document.createElement('label');
-      budgetLabel.htmlFor = 'pref-window-budget';
-      budgetLabel.textContent = '5h window token budget (optional)';
-      windowBudgetInput = document.createElement('input');
-      windowBudgetInput.type = 'number';
-      windowBudgetInput.id = 'pref-window-budget';
-      windowBudgetInput.min = '0';
-      windowBudgetInput.step = '10000';
-      windowBudgetInput.placeholder = 'auto (from history)';
-      const budget = appState.preferences.windowUsageTokenBudget;
-      windowBudgetInput.value = budget && budget > 0 ? String(budget) : '';
-      budgetRow.appendChild(budgetLabel);
-      budgetRow.appendChild(windowBudgetInput);
-      content.appendChild(budgetRow);
-
-      const syncBudgetVisibility = (mode: SidebarFooterMode) => {
-        budgetRow.style.display = mode === 'window' ? '' : 'none';
-      };
-      syncBudgetVisibility(currentMode);
-      footerModeSelect.onChange((value) => syncBudgetVisibility(value as SidebarFooterMode));
 
     } else if (section === 'shortcuts') {
       renderShortcutsSection(content);
@@ -806,12 +781,6 @@ export function showPreferencesModal(): void {
     }
     if (footerModeSelect) {
       appState.setPreference('sidebarFooterMode', footerModeSelect.getValue() as SidebarFooterMode);
-    }
-    if (windowBudgetInput) {
-      const raw = windowBudgetInput.value.trim();
-      const parsed = raw === '' ? null : Number(raw);
-      const budget = parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-      appState.setPreference('windowUsageTokenBudget', budget);
     }
   };
 

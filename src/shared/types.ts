@@ -193,8 +193,6 @@ export interface Preferences {
   readinessExcludedProviders?: ProviderId[];
   /** Controls the sidebar footer display. Default: 'cost'. */
   sidebarFooterMode?: SidebarFooterMode;
-  /** Pinned denominator for 5h window percentage. null/undefined = use historical max. */
-  windowUsageTokenBudget?: number | null;
   sidebarViews?: {
     /** @deprecated Migrated to mcpServers/agents/skills/commands. Read only for one-shot migration on load. */
     configSections?: boolean;
@@ -227,12 +225,30 @@ export interface ClaudeUsageBlock {
   entryCount: number;
 }
 
+/** Reasons the Anthropic OAuth usage API may fail or be unavailable. */
+export type ClaudeOauthUsageError =
+  | 'no-credentials'
+  | 'api-error'
+  | 'rate-limited'
+  | 'parse-error'
+  | 'timeout';
+
 export interface ClaudeUsageSnapshot {
   currentBlock: ClaudeUsageBlock | null;
   /** Max totalTokens across all historical blocks, EXCLUDING currentBlock */
   historicalMaxTokens: number;
   /** ISO timestamp when this snapshot was computed */
   computedAt: string;
+  /**
+   * 5h window utilization percentage from Anthropic's /api/oauth/usage endpoint.
+   * When non-null, this is the authoritative source (accounts for the user's plan).
+   * Null when no OAuth token, API unreachable, or response parse failed.
+   */
+  fiveHourUtilization: number | null;
+  /** ISO timestamp the 5h window resets — preferred over currentBlock.endsAt when present. */
+  fiveHourResetsAt: string | null;
+  /** Error from the OAuth usage API call, if any. Null on success. */
+  apiError: ClaudeOauthUsageError | null;
 }
 
 // --- Settings Validation ---

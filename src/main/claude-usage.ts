@@ -20,6 +20,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import type { ClaudeUsageBlock, ClaudeUsageSnapshot } from '../shared/types';
+import { getOauthUsage } from './claude-oauth-usage';
 
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 
@@ -224,8 +225,13 @@ function buildBlocks(entries: ParsedEntry[], now: number): ClaudeUsageBlock[] {
  * Compute the latest Claude usage snapshot. Safe to call frequently — uses
  * mtime-based caching to avoid re-parsing unchanged files, and caches computed
  * blocks so idle polls don't redo sort/dedupe/block-build.
+ *
+ * Also merges in the authoritative 5h utilization from Anthropic's
+ * `/api/oauth/usage` endpoint when OAuth credentials are available. The API
+ * fetch has its own in-memory cache (180s TTL) so calling this frequently is
+ * still cheap.
  */
-export function getUsageSnapshot(): ClaudeUsageSnapshot {
+export async function getUsageSnapshot(): Promise<ClaudeUsageSnapshot> {
   const now = Date.now();
   const { entries, changed } = refreshCache();
 
@@ -275,10 +281,15 @@ export function getUsageSnapshot(): ClaudeUsageSnapshot {
     if (b.totalTokens > historicalMaxTokens) historicalMaxTokens = b.totalTokens;
   }
 
+  const api = await getOauthUsage();
+
   return {
     currentBlock,
     historicalMaxTokens,
     computedAt: new Date(now).toISOString(),
+    fiveHourUtilization: api.fiveHourUtilization,
+    fiveHourResetsAt: api.fiveHourResetsAt,
+    apiError: api.error,
   };
 }
 
