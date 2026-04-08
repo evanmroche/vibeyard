@@ -106,6 +106,80 @@ describe('load()', () => {
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
+  it('migrates legacy sidebarViews.configSections=false to all four per-feature flags', async () => {
+    const persisted = {
+      version: 1,
+      projects: [],
+      activeProjectId: null,
+      preferences: {
+        sidebarViews: {
+          configSections: false,
+          gitPanel: true,
+          sessionHistory: true,
+          costFooter: true,
+          readinessSection: true,
+        },
+      },
+    };
+    mockLoad.mockResolvedValue(persisted);
+    await appState.load();
+    const views = appState.preferences.sidebarViews!;
+    expect(views.mcpServers).toBe(false);
+    expect(views.agents).toBe(false);
+    expect(views.skills).toBe(false);
+    expect(views.commands).toBe(false);
+    expect(views.gitPanel).toBe(true);
+    // Deprecated key is removed after migration
+    expect((views as { configSections?: boolean }).configSections).toBeUndefined();
+  });
+
+  it('preserves per-feature flags when both legacy and new keys are present', async () => {
+    const persisted = {
+      version: 1,
+      projects: [],
+      activeProjectId: null,
+      preferences: {
+        sidebarViews: {
+          configSections: false,
+          mcpServers: true,
+          agents: false,
+          skills: true,
+          commands: true,
+          gitPanel: true,
+          sessionHistory: true,
+          costFooter: true,
+          readinessSection: true,
+        },
+      },
+    };
+    mockLoad.mockResolvedValue(persisted);
+    await appState.load();
+    const views = appState.preferences.sidebarViews!;
+    // Per-feature flags win over the legacy key
+    expect(views.mcpServers).toBe(true);
+    expect(views.agents).toBe(false);
+    expect(views.skills).toBe(true);
+    expect(views.commands).toBe(true);
+    expect((views as { configSections?: boolean }).configSections).toBeUndefined();
+  });
+
+  it('fills in per-feature defaults when sidebarViews is missing entirely', async () => {
+    const persisted = {
+      version: 1,
+      projects: [],
+      activeProjectId: null,
+      preferences: { soundOnSessionWaiting: true },
+    };
+    mockLoad.mockResolvedValue(persisted);
+    await appState.load();
+    const views = appState.preferences.sidebarViews!;
+    expect(views.mcpServers).toBe(true);
+    expect(views.agents).toBe(true);
+    expect(views.skills).toBe(true);
+    expect(views.commands).toBe(true);
+    expect(views.readinessSection).toBe(true);
+  });
+
   it('restores persisted cost data into session-cost module', async () => {
     const costData = {
       totalCostUsd: 1.5,

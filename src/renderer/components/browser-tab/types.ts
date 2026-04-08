@@ -69,10 +69,11 @@ export interface BrowserTabInstance {
   viewportBtn: HTMLButtonElement;
   viewportDropdown: HTMLDivElement;
   inspectPanel: HTMLDivElement;
-  instructionInput: HTMLInputElement;
-  elementInfoEl: HTMLDivElement;
+  instructionInput: HTMLTextAreaElement;
+  lastClickedChip: HTMLDivElement;
   inspectMode: boolean;
-  selectedElement: ElementInfo | null;
+  lastSelectedElement: ElementInfo | null;
+  lastCaret: { start: number; end: number };
   currentViewport: ViewportPreset;
   viewportOutsideClickHandler: (e: MouseEvent) => void;
   recordBtn: HTMLButtonElement;

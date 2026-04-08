@@ -41,6 +41,7 @@ const defaultPreferences: Preferences = {
   insightsEnabled: true,
   autoTitleEnabled: true,
   worktreePerSession: false,
+  theme: 'midnight-red',
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
   windowUsageTokenBudget: null,
@@ -146,6 +147,17 @@ class AppState {
       }
       // Merge defaults for forward compatibility with old state files
       this.state.preferences = { ...defaultPreferences, ...this.state.preferences };
+      // Migrate deprecated `configSections` toggle: a stored `false` fans out to all
+      // four per-feature flags when none of the new flags are present yet.
+      const { configSections: legacy, ...storedRest } = this.state.preferences.sidebarViews ?? {};
+      const fanOut = legacy === false &&
+        storedRest.mcpServers === undefined && storedRest.agents === undefined &&
+        storedRest.skills === undefined && storedRest.commands === undefined;
+      this.state.preferences.sidebarViews = {
+        ...defaultPreferences.sidebarViews!,
+        ...storedRest,
+        ...(fanOut ? { mcpServers: false, agents: false, skills: false, commands: false } : {}),
+      };
       // Restore persisted cost data into the in-memory cost tracker
       for (const project of this.state.projects) {
         for (const session of project.sessions) {

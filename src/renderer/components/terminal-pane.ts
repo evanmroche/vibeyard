@@ -1,4 +1,5 @@
 import { Terminal } from '@xterm/xterm';
+import type { ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
@@ -11,6 +12,8 @@ import type { ProviderId } from '../types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
 import { FilePathLinkProvider, GithubLinkProvider } from './terminal-link-provider.js';
 import { attachClipboardCopyHandler } from './terminal-utils.js';
+import { THEMES, DEFAULT_THEME_ID } from '../themes.js';
+import { appState } from '../state.js';
 
 interface TerminalInstance {
   terminal: Terminal;
@@ -77,21 +80,9 @@ export function createTerminalPane(
   statusBar.appendChild(costDisplay);
   element.appendChild(statusBar);
 
+  const activeThemeId = appState.preferences.theme ?? DEFAULT_THEME_ID;
   const terminal = new Terminal({
-    theme: {
-      background: '#000000',
-      foreground: '#e0e0e0',
-      cursor: '#e94560',
-      selectionBackground: '#ff6b85a6',
-      black: '#000000',
-      red: '#e94560',
-      green: '#0f9b58',
-      yellow: '#f4b400',
-      blue: '#4285f4',
-      magenta: '#ab47bc',
-      cyan: '#00acc1',
-      white: '#e0e0e0',
-    },
+    theme: THEMES[activeThemeId].xterm,
     fontSize: 14,
     fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace",
     cursorBlink: true,
@@ -183,6 +174,12 @@ export function getTerminalInstance(sessionId: string): TerminalInstance | undef
 
 export function getAllInstances(): Map<string, TerminalInstance> {
   return instances;
+}
+
+export function updateAllTerminalThemes(xtermTheme: ITheme): void {
+  for (const instance of instances.values()) {
+    instance.terminal.options.theme = xtermTheme;
+  }
 }
 
 export function setPendingPrompt(sessionId: string, prompt: string): void {

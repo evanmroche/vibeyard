@@ -168,6 +168,7 @@ export interface Preferences {
   autoTitleEnabled: boolean;
   worktreePerSession?: boolean;
   defaultProvider?: ProviderId;
+  theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;
   keybindings?: Record<string, string>;
   readinessExcludedProviders?: ProviderId[];
@@ -176,7 +177,12 @@ export interface Preferences {
   /** Pinned denominator for 5h window percentage. null/undefined = use historical max. */
   windowUsageTokenBudget?: number | null;
   sidebarViews?: {
-    configSections: boolean;
+    /** @deprecated Migrated to mcpServers/agents/skills/commands. Read only for one-shot migration on load. */
+    configSections?: boolean;
+    mcpServers: boolean;
+    agents: boolean;
+    skills: boolean;
+    commands: boolean;
     gitPanel: boolean;
     sessionHistory: boolean;
     readinessSection: boolean;

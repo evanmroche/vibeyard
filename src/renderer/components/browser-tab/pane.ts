@@ -11,7 +11,7 @@ import {
 import { instances, getPreloadPath } from './instance.js';
 import { navigateTo } from './navigation.js';
 import { applyViewport, openViewportDropdown, closeViewportDropdown } from './viewport.js';
-import { toggleInspectMode, showElementInfo } from './inspect-mode.js';
+import { toggleInspectMode, insertElementReference } from './inspect-mode.js';
 import { addFlowStep, clearFlow, toggleFlowMode } from './flow-recording.js';
 import { showFlowPicker, dismissFlowPicker } from './flow-picker.js';
 import {
@@ -180,17 +180,18 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   inspectPanel.className = 'browser-inspect-panel';
   inspectPanel.style.display = 'none';
 
-  const elementInfoEl = document.createElement('div');
-  elementInfoEl.className = 'inspect-element-info';
-  inspectPanel.appendChild(elementInfoEl);
+  const lastClickedChip = document.createElement('div');
+  lastClickedChip.className = 'inspect-last-clicked';
+  lastClickedChip.style.display = 'none';
+  inspectPanel.appendChild(lastClickedChip);
 
   const inputRow = document.createElement('div');
   inputRow.className = 'inspect-input-row';
 
-  const instructionInput = document.createElement('input');
+  const instructionInput = document.createElement('textarea');
   instructionInput.className = 'inspect-instruction-input';
-  instructionInput.type = 'text';
-  instructionInput.placeholder = 'Describe what you want to do\u2026';
+  instructionInput.rows = 3;
+  instructionInput.placeholder = 'Type your prompt, then click elements in the browser to insert references\u2026 (\u2318\u23CE to send)';
 
   const submitGroup = document.createElement('div');
   submitGroup.className = 'inspect-submit-group';
@@ -305,9 +306,10 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
     viewportDropdown,
     inspectPanel,
     instructionInput,
-    elementInfoEl,
+    lastClickedChip,
     inspectMode: false,
-    selectedElement: null,
+    lastSelectedElement: null,
+    lastCaret: { start: 0, end: 0 },
     currentViewport: VIEWPORT_PRESETS[0],
     viewportOutsideClickHandler: () => {},
     recordBtn,
@@ -421,7 +423,16 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   submitBtn.addEventListener('click', () => sendToNewSession(instance));
   customBtn.addEventListener('click', () => sendToCustomSession(instance));
   instructionInput.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Enter') sendToNewSession(instance);
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      sendToNewSession(instance);
+    }
+  });
+  instructionInput.addEventListener('blur', () => {
+    instance.lastCaret = {
+      start: instructionInput.selectionStart ?? instructionInput.value.length,
+      end: instructionInput.selectionEnd ?? instructionInput.value.length,
+    };
   });
 
   function recordNavigationStep(url: string): void {
@@ -446,7 +457,7 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
     if (e.channel === 'element-selected') {
       const metadata = e.args[0] as Omit<ElementInfo, 'activeSelector'>;
       const info: ElementInfo = { ...metadata, activeSelector: metadata.selectors[0] };
-      showElementInfo(instance, info);
+      insertElementReference(instance, info);
     } else if (e.channel === 'flow-element-picked') {
       const { metadata, x, y } = e.args[0] as { metadata: FlowPickerMetadata; x: number; y: number };
       showFlowPicker(instance, metadata, x, y);

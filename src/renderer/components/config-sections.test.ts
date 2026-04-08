@@ -12,7 +12,7 @@ const mockState = vi.hoisted(() => {
   return {
     ...state,
     on: vi.fn(() => () => {}),
-    preferences: { sidebarViews: { configSections: true } },
+    preferences: { sidebarViews: { mcpServers: true, agents: true, skills: true, commands: true } },
   };
 });
 
