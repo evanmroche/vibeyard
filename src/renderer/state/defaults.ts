@@ -1,0 +1,61 @@
+import type { Preferences, PersistedState } from '../../shared/types.js';
+
+export const MAX_SESSION_NAME_LENGTH = 60;
+
+export const NAV_HISTORY_MAX = 50;
+
+export type EventType =
+  | 'project-added'
+  | 'project-removed'
+  | 'project-changed'
+  | 'session-added'
+  | 'session-removed'
+  | 'session-changed'
+  | 'layout-changed'
+  | 'preferences-changed'
+  | 'terminal-panel-changed'
+  | 'history-changed'
+  | 'insights-changed'
+  | 'readiness-changed'
+  | 'sidebar-toggled'
+  | 'cli-session-cleared'
+  | 'state-loaded';
+
+export type EventCallback = (data?: unknown) => void;
+
+export const defaultPreferences: Preferences = {
+  soundOnSessionWaiting: true,
+  notificationsDesktop: true,
+  debugMode: false,
+  sessionHistoryEnabled: true,
+  insightsEnabled: true,
+  autoTitleEnabled: true,
+  worktreePerSession: false,
+  theme: 'midnight-red',
+  readinessExcludedProviders: [],
+  sidebarFooterMode: 'cost',
+  windowUsageTokenBudget: null,
+  sidebarViews: {
+    mcpServers: true,
+    agents: true,
+    skills: true,
+    commands: true,
+    gitPanel: true,
+    sessionHistory: true,
+    readinessSection: true,
+  },
+};
+
+/**
+ * Minimal surface that helper modules in `src/renderer/state/` need from
+ * the `AppState` instance. The class implements this implicitly because
+ * its `state`, `persist`, `emit`, `pushNav`, and `pruneNav` members are
+ * publicly accessible (marked `@internal`).
+ */
+export interface StateContext {
+  state: PersistedState;
+  persist(): void;
+  emit(event: EventType, data?: unknown): void;
+  pushNav(sessionId: string | null | undefined): void;
+  pruneNav(sessionId: string): void;
+}

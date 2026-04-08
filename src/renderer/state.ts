@@ -1,12 +1,63 @@
 import type { VibeyardApi } from './types.js';
-import type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession, ProviderId, CostInfo, ContextWindowInfo, InitialContextSnapshot, ReadinessResult } from '../shared/types.js';
-import { getCost, restoreCost } from './session-cost.js';
-import { restoreContext } from './session-context.js';
-import { getProviderCapabilities } from './provider-availability.js';
+import type {
+  SessionRecord,
+  ProjectRecord,
+  Preferences,
+  PersistedState,
+  ArchivedSession,
+  ProviderId,
+  CostInfo,
+  ContextWindowInfo,
+  InitialContextSnapshot,
+  ReadinessResult,
+} from '../shared/types.js';
+import {
+  defaultPreferences,
+  NAV_HISTORY_MAX,
+  MAX_SESSION_NAME_LENGTH,
+  type EventType,
+  type EventCallback,
+} from './state/defaults.js';
+import { migrateLoadedState, restoreSessionRuntime } from './state/migrations.js';
+import {
+  addSessionImpl,
+  addPlanSessionImpl,
+  addDiffViewerSessionImpl,
+  addRemoteSessionImpl,
+  addBrowserTabSessionImpl,
+  addFileReaderSessionImpl,
+  addMcpInspectorSessionImpl,
+  resumeFromHistoryImpl,
+} from './state/sessions.js';
+import {
+  removeSessionImpl,
+  removeAllSessionsImpl,
+  removeSessionsFromRightImpl,
+  removeSessionsFromLeftImpl,
+  removeOtherSessionsImpl,
+  setActiveSessionImpl,
+  updateSessionCliIdImpl,
+  updateSessionWorktreeImpl,
+  updateSessionCostImpl,
+  updateSessionContextImpl,
+  updateSessionBrowserTabUrlImpl,
+  renameSessionImpl,
+} from './state/session-removal.js';
+import {
+  getSessionHistoryImpl,
+  removeHistoryEntryImpl,
+  toggleBookmarkImpl,
+  clearSessionHistoryImpl,
+} from './state/session-history.js';
+import {
+  toggleSwarmImpl,
+  cycleSessionImpl,
+  gotoSessionImpl,
+  reorderSessionImpl,
+} from './state/layout.js';
 
 export type { SessionRecord, ProjectRecord, Preferences, PersistedState, ArchivedSession } from '../shared/types.js';
-
-export const MAX_SESSION_NAME_LENGTH = 60;
+export { MAX_SESSION_NAME_LENGTH } from './state/defaults.js';
 
 declare global {
   interface Window {
@@ -14,58 +65,16 @@ declare global {
   }
 }
 
-type EventType =
-  | 'project-added'
-  | 'project-removed'
-  | 'project-changed'
-  | 'session-added'
-  | 'session-removed'
-  | 'session-changed'
-  | 'layout-changed'
-  | 'preferences-changed'
-  | 'terminal-panel-changed'
-  | 'history-changed'
-  | 'insights-changed'
-  | 'readiness-changed'
-  | 'sidebar-toggled'
-  | 'cli-session-cleared'
-  | 'state-loaded';
-
-type EventCallback = (data?: unknown) => void;
-
-const defaultPreferences: Preferences = {
-  soundOnSessionWaiting: true,
-  notificationsDesktop: true,
-  debugMode: false,
-  sessionHistoryEnabled: true,
-  insightsEnabled: true,
-  autoTitleEnabled: true,
-  worktreePerSession: false,
-  theme: 'midnight-red',
-  readinessExcludedProviders: [],
-  sidebarFooterMode: 'cost',
-  windowUsageTokenBudget: null,
-  sidebarViews: {
-    mcpServers: true,
-    agents: true,
-    skills: true,
-    commands: true,
-    gitPanel: true,
-    sessionHistory: true,
-    readinessSection: true,
-  },
-};
-
-const NAV_HISTORY_MAX = 50;
-
 class AppState {
-  private state: PersistedState = { version: 1, projects: [], activeProjectId: null, preferences: { ...defaultPreferences } };
+  /** @internal */
+  state: PersistedState = { version: 1, projects: [], activeProjectId: null, preferences: { ...defaultPreferences } };
   private listeners = new Map<EventType, Set<EventCallback>>();
   private navHistory: string[] = [];
   private navIndex = -1;
   private navSuppressPush = false;
 
-  private pushNav(sessionId: string | null | undefined): void {
+  /** @internal */
+  pushNav(sessionId: string | null | undefined): void {
     if (!sessionId || this.navSuppressPush) return;
     if (this.navHistory[this.navIndex] === sessionId) return;
     this.navHistory.length = this.navIndex + 1;
@@ -77,7 +86,8 @@ class AppState {
     this.navIndex = this.navHistory.length - 1;
   }
 
-  private pruneNav(sessionId: string): void {
+  /** @internal */
+  pruneNav(sessionId: string): void {
     let i = 0;
     while (i < this.navHistory.length) {
       if (this.navHistory[i] === sessionId) {
@@ -137,7 +147,8 @@ class AppState {
     return () => this.listeners.get(event)?.delete(cb);
   }
 
-  private emit(event: EventType, data?: unknown): void {
+  /** @internal */
+  emit(event: EventType, data?: unknown): void {
     this.listeners.get(event)?.forEach((cb) => cb(data));
   }
 
@@ -145,48 +156,8 @@ class AppState {
     const loaded = (await window.vibeyard.store.load()) as PersistedState | null;
     if (loaded && loaded.version === 1) {
       this.state = loaded;
-      // Migrate legacy sidebarViews.costFooter → sidebarFooterMode.
-      const legacyViews = this.state.preferences?.sidebarViews as { costFooter?: boolean } | undefined;
-      if (legacyViews && 'costFooter' in legacyViews) {
-        if (this.state.preferences.sidebarFooterMode === undefined) {
-          this.state.preferences.sidebarFooterMode = legacyViews.costFooter ? 'cost' : 'off';
-        }
-        delete legacyViews.costFooter;
-      }
-      // Merge defaults for forward compatibility with old state files
-      this.state.preferences = { ...defaultPreferences, ...this.state.preferences };
-      // Migrate deprecated `configSections` toggle: a stored `false` fans out to all
-      // four per-feature flags when none of the new flags are present yet.
-      const { configSections: legacy, ...storedRest } = this.state.preferences.sidebarViews ?? {};
-      const fanOut = legacy === false &&
-        storedRest.mcpServers === undefined && storedRest.agents === undefined &&
-        storedRest.skills === undefined && storedRest.commands === undefined;
-      this.state.preferences.sidebarViews = {
-        ...defaultPreferences.sidebarViews!,
-        ...storedRest,
-        ...(fanOut ? { mcpServers: false, agents: false, skills: false, commands: false } : {}),
-      };
-      // Restore persisted cost data into the in-memory cost tracker
-      for (const project of this.state.projects) {
-        for (const session of project.sessions) {
-          if (session.cost) {
-            restoreCost(session.id, session.cost);
-          }
-          if (session.contextWindow) {
-            restoreContext(session.id, session.contextWindow);
-          }
-        }
-        // Migrate duplicate archived session IDs (caused by /clear creating two entries with same id)
-        if (project.sessionHistory) {
-          const seenIds = new Set<string>();
-          for (const entry of project.sessionHistory) {
-            if (seenIds.has(entry.id)) {
-              entry.id = crypto.randomUUID();
-            }
-            seenIds.add(entry.id);
-          }
-        }
-      }
+      migrateLoadedState(this.state);
+      restoreSessionRuntime(this.state);
     }
     if (!this.state.starPromptDismissed) {
       this.state.appLaunchCount = (this.state.appLaunchCount ?? 0) + 1;
@@ -196,7 +167,8 @@ class AppState {
     this.emit('state-loaded');
   }
 
-  private persist(): void {
+  /** @internal */
+  persist(): void {
     window.vibeyard.store.save(this.state);
   }
 
@@ -325,376 +297,64 @@ class AppState {
     this.emit('project-changed');
   }
 
-  addPlanSession(projectId: string, name: string): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-    const activeSession = project.sessions.find((s) => s.id === project.activeSessionId);
-    const providerId = activeSession?.providerId ?? this.state.preferences.defaultProvider ?? 'claude';
-    const caps = getProviderCapabilities(providerId);
-    const planArg = caps?.planModeArg ?? '';
-    const base = project.defaultArgs ?? '';
-    const args = [base, planArg].filter(Boolean).join(' ').trim() || undefined;
-    return this.addSession(projectId, name, args, providerId);
+  addSession(projectId: string, name: string, args?: string, providerId?: ProviderId): SessionRecord | undefined {
+    return addSessionImpl(this, projectId, name, args, providerId);
   }
 
-  addSession(projectId: string, name: string, args?: string, providerId?: ProviderId): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    const effectiveArgs = args ?? project.defaultArgs;
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name,
-      providerId: providerId ?? this.state.preferences.defaultProvider ?? 'claude',
-      ...(effectiveArgs ? { args: effectiveArgs } : {}),
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    // Auto-add to swarm if in swarm mode and under limit
-    if (project.layout.mode === 'swarm') {
-      project.layout.splitPanes.push(session.id);
-    }
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+  addPlanSession(projectId: string, name: string): SessionRecord | undefined {
+    return addPlanSessionImpl(this, projectId, name);
   }
 
   addDiffViewerSession(projectId: string, filePath: string, area: string, worktreePath?: string): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    // If a diff tab for this file+area+worktree already exists, just switch to it
-    const existing = project.sessions.find(
-      (s) => s.type === 'diff-viewer' && s.diffFilePath === filePath && s.diffArea === area && s.worktreePath === worktreePath
-    );
-    if (existing) {
-      project.activeSessionId = existing.id;
-      this.pushNav(existing.id);
-      this.persist();
-      this.emit('session-changed');
-      return existing;
-    }
-
-    const name = filePath.split('/').pop() || filePath;
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name,
-      type: 'diff-viewer',
-      diffFilePath: filePath,
-      diffArea: area,
-      ...(worktreePath ? { worktreePath } : {}),
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return addDiffViewerSessionImpl(this, projectId, filePath, area, worktreePath);
   }
 
   addRemoteSession(projectId: string, sessionId: string, hostSessionName: string, shareMode: 'readonly' | 'readwrite'): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    const session: SessionRecord = {
-      id: sessionId,
-      name: `Remote: ${hostSessionName}`,
-      type: 'remote-terminal',
-      remoteHostName: hostSessionName,
-      shareMode,
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return addRemoteSessionImpl(this, projectId, sessionId, hostSessionName, shareMode);
   }
 
   addBrowserTabSession(projectId: string, url?: string): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    // If a browser-tab with the same URL already exists, switch to it
-    if (url) {
-      const existing = project.sessions.find(
-        (s) => s.type === 'browser-tab' && s.browserTabUrl === url
-      );
-      if (existing) {
-        project.activeSessionId = existing.id;
-        this.pushNav(existing.id);
-        this.persist();
-        this.emit('session-changed');
-        return existing;
-      }
-    }
-
-    let name = 'Browser';
-    if (url) {
-      try { name = new URL(url).hostname || url; } catch { name = url; }
-    }
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name,
-      type: 'browser-tab',
-      browserTabUrl: url,
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return addBrowserTabSessionImpl(this, projectId, url);
   }
 
   addFileReaderSession(projectId: string, filePath: string, lineNumber?: number): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    // If a file-reader tab for this path already exists, just switch to it
-    const existing = project.sessions.find(
-      (s) => s.type === 'file-reader' && s.fileReaderPath === filePath
-    );
-    if (existing) {
-      existing.fileReaderLine = lineNumber;
-      project.activeSessionId = existing.id;
-      this.pushNav(existing.id);
-      this.persist();
-      this.emit('session-changed');
-      return existing;
-    }
-
-    const name = filePath.split('/').pop() || filePath;
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name,
-      type: 'file-reader',
-      fileReaderPath: filePath,
-      ...(lineNumber !== undefined ? { fileReaderLine: lineNumber } : {}),
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return addFileReaderSessionImpl(this, projectId, filePath, lineNumber);
   }
 
   addMcpInspectorSession(projectId: string, name: string): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name,
-      type: 'mcp-inspector',
-      cliSessionId: null,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return addMcpInspectorSessionImpl(this, projectId, name);
   }
 
   removeSession(projectId: string, sessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-
-    // Archive CLI sessions before removing (cost data must be captured before session-removed triggers destroyTerminal)
-    const session = project.sessions.find((s) => s.id === sessionId);
-    if (session && (!session.type || session.type === 'claude') && this.state.preferences.sessionHistoryEnabled) {
-      // Skip archiving empty sessions (no CLI activity)
-      if (session.cliSessionId || getCost(session.id) !== null) {
-        this.archiveSession(project, session);
-      }
-    }
-
-    // Capture worktree fields before deletion so the session-removed listener can clean up
-    const worktreeFields = session
-      ? {
-          worktreePath: session.worktreePath,
-          worktreeBranch: session.worktreeBranch,
-          worktreeBaseBranch: session.worktreeBaseBranch,
-          sessionName: session.name,
-        }
-      : {};
-
-    const closingIndex = project.sessions.findIndex((s) => s.id === sessionId);
-    project.sessions = project.sessions.filter((s) => s.id !== sessionId);
-    this.pruneNav(sessionId);
-    if (project.activeSessionId === sessionId) {
-      const newIndex = closingIndex > 0 ? closingIndex - 1 : 0;
-      project.activeSessionId = project.sessions[newIndex]?.id ?? null;
-      if (project.activeSessionId) this.pushNav(project.activeSessionId);
-    }
-    // Also remove from split/swarm panes
-    project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== sessionId);
-    this.persist();
-    this.emit('session-removed', { projectId, sessionId, ...worktreeFields });
-    this.emit('session-changed');
-  }
-
-  private archiveSession(project: ProjectRecord, session: SessionRecord): void {
-    const costInfo = getCost(session.id);
-    const archived: ArchivedSession = {
-      id: crypto.randomUUID(),
-      name: session.name,
-      providerId: (session.providerId || 'claude') as ProviderId,
-      cliSessionId: session.cliSessionId,
-      createdAt: session.createdAt,
-      closedAt: new Date().toISOString(),
-      cost: costInfo ? {
-        totalCostUsd: costInfo.totalCostUsd,
-        totalInputTokens: costInfo.totalInputTokens,
-        totalOutputTokens: costInfo.totalOutputTokens,
-        totalDurationMs: costInfo.totalDurationMs,
-      } : null,
-    };
-
-    if (!project.sessionHistory) project.sessionHistory = [];
-
-    // If a history entry with the same cliSessionId exists, update it instead of creating a duplicate
-    const existingIndex = archived.cliSessionId
-      ? project.sessionHistory.findIndex((a) => a.cliSessionId === archived.cliSessionId)
-      : -1;
-    if (existingIndex !== -1) {
-      project.sessionHistory[existingIndex].closedAt = archived.closedAt;
-      if (archived.cost) project.sessionHistory[existingIndex].cost = archived.cost;
-      if (archived.name !== project.sessionHistory[existingIndex].name) {
-        project.sessionHistory[existingIndex].name = archived.name;
-      }
-    } else {
-      project.sessionHistory.push(archived);
-    }
-
-    // Cap at 500 entries per project, preserving bookmarked sessions
-    if (project.sessionHistory.length > 500) {
-      let nonBookmarkedToRemove = project.sessionHistory.length - 500;
-      project.sessionHistory = project.sessionHistory.filter((a) => {
-        if (a.bookmarked) return true;
-        if (nonBookmarkedToRemove > 0) { nonBookmarkedToRemove--; return false; }
-        return true;
-      });
-    }
-
-    this.emit('history-changed', project.id);
+    removeSessionImpl(this, projectId, sessionId);
   }
 
   getSessionHistory(projectId: string): ArchivedSession[] {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    return project?.sessionHistory ?? [];
+    return getSessionHistoryImpl(this, projectId);
   }
 
   removeHistoryEntry(projectId: string, archivedSessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project?.sessionHistory) return;
-    project.sessionHistory = project.sessionHistory.filter((a) => a.id !== archivedSessionId);
-    this.persist();
-    this.emit('history-changed', projectId);
+    removeHistoryEntryImpl(this, projectId, archivedSessionId);
   }
 
   toggleBookmark(projectId: string, archivedSessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project?.sessionHistory) return;
-    const entry = project.sessionHistory.find((a) => a.id === archivedSessionId);
-    if (!entry) return;
-    entry.bookmarked = !entry.bookmarked;
-    this.persist();
-    this.emit('history-changed', projectId);
+    toggleBookmarkImpl(this, projectId, archivedSessionId);
   }
 
   clearSessionHistory(projectId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    project.sessionHistory = project.sessionHistory?.filter((a) => a.bookmarked) ?? [];
-    this.persist();
-    this.emit('history-changed', projectId);
+    clearSessionHistoryImpl(this, projectId);
   }
 
   resumeFromHistory(projectId: string, archivedSessionId: string): SessionRecord | undefined {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return undefined;
-
-    const archived = project.sessionHistory?.find((a) => a.id === archivedSessionId);
-    if (!archived || !archived.cliSessionId) return undefined;
-
-    // If a tab with the same cliSessionId is already open, just activate it
-    const existing = project.sessions.find((s) => s.cliSessionId === archived.cliSessionId);
-    if (existing) {
-      project.activeSessionId = existing.id;
-      this.pushNav(existing.id);
-      this.persist();
-      this.emit('session-changed');
-      return existing;
-    }
-
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      name: archived.name,
-      providerId: archived.providerId,
-      cliSessionId: archived.cliSessionId,
-      createdAt: new Date().toISOString(),
-    };
-    project.sessions.push(session);
-    project.activeSessionId = session.id;
-    this.pushNav(session.id);
-    // Auto-add to swarm if in swarm mode
-    if (project.layout.mode === 'swarm') {
-      project.layout.splitPanes.push(session.id);
-    }
-    this.persist();
-    this.emit('session-added', { projectId, session });
-    this.emit('session-changed');
-    return session;
+    return resumeFromHistoryImpl(this, projectId, archivedSessionId);
   }
 
   setActiveSession(projectId: string, sessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    project.activeSessionId = sessionId;
-    this.pushNav(sessionId);
-    this.persist();
-    this.emit('session-changed');
+    setActiveSessionImpl(this, projectId, sessionId);
   }
 
   updateSessionCliId(projectId: string, sessionId: string, cliSessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const session = project.sessions.find((s) => s.id === sessionId);
-    if (!session) return;
-
-    // If session already had a different cliSessionId (e.g., /clear was used),
-    // archive the previous session and reset the tab name
-    if (session.cliSessionId && session.cliSessionId !== cliSessionId) {
-      this.archiveSession(project, session);
-      session.name = `Session ${project.sessions.length + (project.sessionHistory?.length || 0)}`;
-      session.userRenamed = false;
-      this.emit('cli-session-cleared', { sessionId });
-    }
-
-    session.cliSessionId = cliSessionId;
-    this.persist();
-    this.emit('session-changed');
+    updateSessionCliIdImpl(this, projectId, sessionId, cliSessionId);
   }
 
   /** @deprecated Use updateSessionCliId */
@@ -703,65 +363,27 @@ class AppState {
   }
 
   updateSessionWorktree(projectId: string, sessionId: string, worktreePath: string, branch: string, baseBranch: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    const session = project?.sessions.find((s) => s.id === sessionId);
-    if (!session) return;
-    session.worktreePath = worktreePath;
-    session.worktreeBranch = branch;
-    session.worktreeBaseBranch = baseBranch;
-    this.persist();
+    updateSessionWorktreeImpl(this, projectId, sessionId, worktreePath, branch, baseBranch);
   }
 
   hasSession(sessionId: string): boolean {
-    return this.findSessionById(sessionId) !== undefined;
-  }
-
-  private findSessionById(sessionId: string): SessionRecord | undefined {
-    for (const project of this.state.projects) {
-      const session = project.sessions.find((s) => s.id === sessionId);
-      if (session) return session;
-    }
-    return undefined;
+    return this.state.projects.some((p) => p.sessions.some((s) => s.id === sessionId));
   }
 
   updateSessionCost(sessionId: string, cost: CostInfo): void {
-    const session = this.findSessionById(sessionId);
-    if (!session) return;
-    session.cost = { ...cost };
-    this.persist();
+    updateSessionCostImpl(this, sessionId, cost);
   }
 
   updateSessionContext(sessionId: string, context: ContextWindowInfo): void {
-    const session = this.findSessionById(sessionId);
-    if (!session) return;
-    session.contextWindow = { ...context };
-    this.persist();
+    updateSessionContextImpl(this, sessionId, context);
   }
 
   updateSessionBrowserTabUrl(sessionId: string, url: string): void {
-    const session = this.findSessionById(sessionId);
-    if (!session || session.browserTabUrl === url) return;
-    session.browserTabUrl = url;
-    this.persist();
+    updateSessionBrowserTabUrlImpl(this, sessionId, url);
   }
 
   renameSession(projectId: string, sessionId: string, name: string, userRenamed?: boolean): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const session = project.sessions.find((s) => s.id === sessionId);
-    if (!session) return;
-    session.name = name.slice(0, MAX_SESSION_NAME_LENGTH);
-    if (userRenamed) session.userRenamed = true;
-    // Keep history entry in sync if this session was resumed from history
-    if (session.cliSessionId && project.sessionHistory) {
-      const historyEntry = project.sessionHistory.find((a) => a.cliSessionId === session.cliSessionId);
-      if (historyEntry) {
-        historyEntry.name = session.name;
-        this.emit('history-changed', project.id);
-      }
-    }
-    this.persist();
-    this.emit('session-changed');
+    renameSessionImpl(this, projectId, sessionId, name, userRenamed);
   }
 
   toggleSplit(): void {
@@ -769,84 +391,31 @@ class AppState {
   }
 
   toggleSwarm(): void {
-    const project = this.activeProject;
-    if (!project) return;
-
-    if (project.layout.mode === 'swarm') {
-      project.layout.mode = 'tabs';
-      // Keep splitPanes as-is so order is preserved when switching back
-    } else {
-      const cliSessions = project.sessions.filter(
-        (s) => !s.type || s.type === 'claude'
-      );
-      project.layout.mode = 'swarm';
-
-      // Remove stale IDs (deleted sessions)
-      project.layout.splitPanes = project.layout.splitPanes.filter(
-        (id) => cliSessions.some((s) => s.id === id)
-      );
-
-      // Add any new CLI sessions not yet in splitPanes
-      for (const s of cliSessions) {
-        if (!project.layout.splitPanes.includes(s.id)) {
-          project.layout.splitPanes.push(s.id);
-        }
-      }
-    }
-    this.persist();
-    this.emit('layout-changed');
+    toggleSwarmImpl(this);
   }
 
   cycleSession(direction: 1 | -1): void {
-    const project = this.activeProject;
-    if (!project || project.sessions.length === 0) return;
-    const idx = project.sessions.findIndex((s) => s.id === project.activeSessionId);
-    const next = (idx + direction + project.sessions.length) % project.sessions.length;
-    project.activeSessionId = project.sessions[next].id;
-    this.pushNav(project.activeSessionId);
-    this.persist();
-    this.emit('session-changed');
+    cycleSessionImpl(this, direction);
   }
 
   gotoSession(index: number): void {
-    const project = this.activeProject;
-    if (!project || index >= project.sessions.length) return;
-    project.activeSessionId = project.sessions[index].id;
-    this.pushNav(project.activeSessionId);
-    this.persist();
-    this.emit('session-changed');
+    gotoSessionImpl(this, index);
   }
 
   removeAllSessions(projectId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const ids = project.sessions.map((s) => s.id);
-    for (const id of ids) this.removeSession(projectId, id);
+    removeAllSessionsImpl(this, projectId);
   }
 
   removeSessionsFromRight(projectId: string, sessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const idx = project.sessions.findIndex((s) => s.id === sessionId);
-    if (idx === -1) return;
-    const ids = project.sessions.slice(idx + 1).map((s) => s.id);
-    for (const id of ids) this.removeSession(projectId, id);
+    removeSessionsFromRightImpl(this, projectId, sessionId);
   }
 
   removeSessionsFromLeft(projectId: string, sessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const idx = project.sessions.findIndex((s) => s.id === sessionId);
-    if (idx === -1) return;
-    const ids = project.sessions.slice(0, idx).map((s) => s.id);
-    for (const id of ids) this.removeSession(projectId, id);
+    removeSessionsFromLeftImpl(this, projectId, sessionId);
   }
 
   removeOtherSessions(projectId: string, sessionId: string): void {
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const ids = project.sessions.filter((s) => s.id !== sessionId).map((s) => s.id);
-    for (const id of ids) this.removeSession(projectId, id);
+    removeOtherSessionsImpl(this, projectId, sessionId);
   }
 
   addInsightSnapshot(projectId: string, snapshot: InitialContextSnapshot): void {
@@ -887,20 +456,7 @@ class AppState {
   }
 
   reorderSession(projectId: string, sessionId: string, toIndex: number): void {
-    const project = this.state.projects.find(p => p.id === projectId);
-    if (!project) return;
-    const fromIndex = project.sessions.findIndex(s => s.id === sessionId);
-    if (fromIndex === -1 || fromIndex === toIndex) return;
-    const [session] = project.sessions.splice(fromIndex, 1);
-    project.sessions.splice(toIndex, 0, session);
-    // Keep splitPanes in sync with sessions order
-    if (project.layout.splitPanes.length > 0) {
-      project.layout.splitPanes = project.sessions
-        .filter(s => project.layout.splitPanes.includes(s.id))
-        .map(s => s.id);
-    }
-    this.persist();
-    this.emit('session-changed');
+    reorderSessionImpl(this, projectId, sessionId, toIndex);
   }
 }
 
