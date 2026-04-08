@@ -129,6 +129,9 @@ export function initTabBar(): void {
   // Apply topbar visibility on init and whenever prefs change.
   applyTopbarVisibility();
   appState.on('preferences-changed', applyTopbarVisibility);
+  // Re-render git status when prefs change so re-enabling Git Status repaints
+  // the branch indicator immediately instead of waiting for the next git poll.
+  appState.on('preferences-changed', renderGitStatus);
 
   render();
 }

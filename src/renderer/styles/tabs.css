@@ -326,6 +326,18 @@
   padding: 0 8px;
 }
 
+/* Required by applyTopbarVisibility() in components/tab-bar.ts —
+   topbar items are hidden via the Preferences → Topbar toggles. */
+#git-status.hidden,
+#btn-help.hidden,
+#btn-usage-stats.hidden,
+#btn-toggle-terminal.hidden,
+#btn-add-mcp-inspector.hidden,
+#btn-toggle-swarm.hidden,
+#btn-add-session.hidden {
+  display: none;
+}
+
 .icon-btn {
   background: none;
   border: 1px solid transparent;
