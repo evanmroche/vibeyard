@@ -181,6 +181,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     worktreeBranch?: string;
     worktreeBaseBranch?: string;
     sessionName?: string;
+    providerId?: import('../../shared/types').ProviderId;
   };
   const { sessionId } = payload;
   if (getFileReaderInstance(sessionId)) {
@@ -213,6 +214,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         payload.worktreeBranch,
         payload.worktreeBaseBranch,
         sessionName,
+        payload.providerId ?? 'claude',
       );
       if (result.status === 'preserved') {
         const record: PreservedWorktreeRecord = {

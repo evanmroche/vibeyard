@@ -31,6 +31,7 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
         worktreeBranch: session.worktreeBranch,
         worktreeBaseBranch: session.worktreeBaseBranch,
         sessionName: session.name,
+        providerId: session.providerId,
       }
     : {};
 

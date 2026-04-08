@@ -5,6 +5,12 @@ const isWin = process.platform === 'win32';
 
 vi.mock('fs', () => ({
   existsSync: vi.fn(),
+  mkdirSync: vi.fn(),
+  readdirSync: vi.fn(),
+  renameSync: vi.fn(),
+  copyFileSync: vi.fn(),
+  unlinkSync: vi.fn(),
+  rmdirSync: vi.fn(),
 }));
 
 vi.mock('os', () => ({
@@ -62,6 +68,7 @@ describe('meta', () => {
     expect(caps.shiftEnterNewline).toBe(true);
     expect(caps.pendingPromptTrigger).toBe('startup-arg');
     expect(caps.planModeArg).toBe('--permission-mode plan');
+    expect(caps.interruptKey).toBe('Escape');
   });
 
   it('has defaultContextWindowSize of 200,000', () => {
@@ -183,6 +190,150 @@ describe('buildArgs', () => {
 describe('getShiftEnterSequence', () => {
   it('returns the kitty keyboard protocol sequence', () => {
     expect(provider.getShiftEnterSequence()).toBe('\x1b[13;2u');
+  });
+});
+
+describe('buildArgs defensive resume log', () => {
+  it('warns when isResume=true and the expected jsonl is missing for cwd', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockExistsSync.mockReturnValue(false); // jsonl not on disk
+    provider.buildArgs({
+      cliSessionId: 'sid-9',
+      isResume: true,
+      extraArgs: '',
+      cwd: '/Users/me/proj',
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const [msg, expectedPath] = warnSpy.mock.calls[0];
+    expect(msg).toMatch(/expected jsonl is missing/);
+    // /Users/me/proj → -Users-me-proj  (Claude maps both '/' and '.' to '-')
+    expect(expectedPath).toBe(path.join('/mock/home', '.claude', 'projects', '-Users-me-proj', 'sid-9.jsonl'));
+    warnSpy.mockRestore();
+  });
+
+  it('does not warn when expected jsonl exists', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockExistsSync.mockReturnValue(true);
+    provider.buildArgs({
+      cliSessionId: 'sid-9',
+      isResume: true,
+      extraArgs: '',
+      cwd: '/Users/me/proj',
+    });
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('does not warn when cwd is not provided', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockExistsSync.mockReturnValue(false);
+    provider.buildArgs({ cliSessionId: 'sid-9', isResume: true, extraArgs: '' });
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+});
+
+describe('relocateSessionFiles', () => {
+  const fromCwd = '/Users/me/proj/.vibeyard-worktrees/abc-123';
+  const toCwd = '/Users/me/proj';
+  // Claude maps both '/' and '.' to '-'
+  const fromDir = path.join('/mock/home', '.claude', 'projects', '-Users-me-proj--vibeyard-worktrees-abc-123');
+  const toDir = path.join('/mock/home', '.claude', 'projects', '-Users-me-proj');
+
+  const mockMkdirSync = vi.mocked(fs.mkdirSync);
+  const mockReaddirSync = vi.mocked(fs.readdirSync);
+  const mockRenameSync = vi.mocked(fs.renameSync);
+  const mockCopyFileSync = vi.mocked(fs.copyFileSync);
+  const mockUnlinkSync = vi.mocked(fs.unlinkSync);
+  const mockRmdirSync = vi.mocked(fs.rmdirSync);
+
+  it('no-ops when source dir does not exist', () => {
+    mockExistsSync.mockReturnValue(false);
+    provider.relocateSessionFiles(fromCwd, toCwd);
+    expect(mockMkdirSync).not.toHaveBeenCalled();
+    expect(mockReaddirSync).not.toHaveBeenCalled();
+    expect(mockRenameSync).not.toHaveBeenCalled();
+  });
+
+  it('no-ops when fromCwd === toCwd', () => {
+    provider.relocateSessionFiles(toCwd, toCwd);
+    expect(mockExistsSync).not.toHaveBeenCalled();
+  });
+
+  it('renames every .jsonl from source dir to dest dir', () => {
+    // existsSync: true for fromDir, false for each dest file
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockReturnValueOnce(['sid-1.jsonl', 'sid-2.jsonl', 'README.md'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce([] as unknown as fs.Dirent[]); // post-move readdir for empty check
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    expect(mockMkdirSync).toHaveBeenCalledWith(toDir, { recursive: true });
+    expect(mockRenameSync).toHaveBeenCalledTimes(2);
+    expect(mockRenameSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-1.jsonl'), path.join(toDir, 'sid-1.jsonl'));
+    expect(mockRenameSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-2.jsonl'), path.join(toDir, 'sid-2.jsonl'));
+  });
+
+  it('skips non-.jsonl entries', () => {
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockReturnValueOnce(['NOTES.md', 'data.json', 'sid-1.jsonl'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce([] as unknown as fs.Dirent[]);
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    expect(mockRenameSync).toHaveBeenCalledTimes(1);
+    expect(mockRenameSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-1.jsonl'), path.join(toDir, 'sid-1.jsonl'));
+  });
+
+  it('does not clobber a file that already exists at the destination', () => {
+    const existingDest = path.join(toDir, 'sid-1.jsonl');
+    mockExistsSync.mockImplementation((p) => p === fromDir || p === existingDest);
+    mockReaddirSync.mockReturnValueOnce(['sid-1.jsonl', 'sid-2.jsonl'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce([] as unknown as fs.Dirent[]);
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    // sid-1 skipped, sid-2 moved
+    expect(mockRenameSync).toHaveBeenCalledTimes(1);
+    expect(mockRenameSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-2.jsonl'), path.join(toDir, 'sid-2.jsonl'));
+  });
+
+  it('falls back to copy + unlink when rename throws (cross-device)', () => {
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockReturnValueOnce(['sid-1.jsonl'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce([] as unknown as fs.Dirent[]);
+    mockRenameSync.mockImplementationOnce(() => { throw new Error('EXDEV'); });
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    expect(mockCopyFileSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-1.jsonl'), path.join(toDir, 'sid-1.jsonl'));
+    expect(mockUnlinkSync).toHaveBeenCalledWith(path.join(fromDir, 'sid-1.jsonl'));
+  });
+
+  it('removes the source dir when it ends up empty', () => {
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockReturnValueOnce(['sid-1.jsonl'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce([] as unknown as fs.Dirent[]); // empty after move
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    expect(mockRmdirSync).toHaveBeenCalledWith(fromDir);
+  });
+
+  it('does not remove the source dir if files remain', () => {
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockReturnValueOnce(['sid-1.jsonl', 'leftover.bin'] as unknown as fs.Dirent[])
+                   .mockReturnValueOnce(['leftover.bin'] as unknown as fs.Dirent[]); // not empty
+
+    provider.relocateSessionFiles(fromCwd, toCwd);
+
+    expect(mockRmdirSync).not.toHaveBeenCalled();
+  });
+
+  it('swallows readdir errors without throwing', () => {
+    mockExistsSync.mockImplementation((p) => p === fromDir);
+    mockReaddirSync.mockImplementationOnce(() => { throw new Error('EACCES'); });
+    expect(() => provider.relocateSessionFiles(fromCwd, toCwd)).not.toThrow();
   });
 });
 

@@ -75,6 +75,7 @@ describe('meta', () => {
     expect(caps.configReading).toBe(true);
     expect(caps.shiftEnterNewline).toBe(false);
     expect(caps.pendingPromptTrigger).toBe('startup-arg');
+    expect(caps.interruptKey).toBe('Escape');
   });
 
   it('has defaultContextWindowSize of 200,000', () => {

@@ -6,7 +6,7 @@ export interface CliProvider {
   resolveBinaryPath(): string;
   validatePrerequisites(): { ok: boolean; message: string };
   buildEnv(sessionId: string, baseEnv: Record<string, string>): Record<string, string>;
-  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string }): string[];
+  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string }): string[];
   installHooks(win?: BrowserWindow | null): Promise<void>;
   installStatusScripts(): void;
   cleanup(): void;
@@ -17,4 +17,12 @@ export interface CliProvider {
   parseCostFromOutput?(rawText: string): { totalCostUsd: number } | null;
   startConfigWatcher?(win: BrowserWindow, projectPath: string): void;
   stopConfigWatcher?(): void;
+  /**
+   * Move CLI session files stored under `fromCwd` so they are discoverable
+   * from `toCwd`. Used when a per-session worktree is about to be pruned, so
+   * sessions created inside it remain resumable from the project root.
+   *
+   * Optional — providers that don't tie session storage to cwd omit it.
+   */
+  relocateSessionFiles?(fromCwd: string, toCwd: string): void;
 }

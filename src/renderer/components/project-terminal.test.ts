@@ -42,7 +42,12 @@ vi.mock('../state.js', () => ({
   },
 }));
 
-vi.mock('./terminal-pane.js', () => ({ fitAllVisible: vi.fn() }));
+vi.mock('./terminal-pane.js', () => ({
+  fitAllVisible: vi.fn(),
+  registerAuxTerminal: vi.fn(),
+  unregisterAuxTerminal: vi.fn(),
+  getActiveXtermTheme: vi.fn(() => ({})),
+}));
 vi.mock('./search-bar.js', () => ({ destroySearchBar: vi.fn(), hideSearchBar: vi.fn() }));
 vi.mock('../shortcuts.js', () => ({
   shortcutManager: { getKeys: vi.fn(() => []) },

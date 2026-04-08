@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import type { BrowserWindow } from 'electron';
 import type { CliProvider } from './provider';
 import type { CliProviderMeta, ProviderConfig, SettingsValidationResult } from '../../shared/types';
@@ -9,6 +12,23 @@ import { guardedInstall, validateSettings, reinstallSettings } from '../settings
 import { resolveBinary, validateBinaryExists } from './resolve-binary';
 
 const binaryCache = { path: null as string | null };
+
+/**
+ * Claude CLI stores each session at
+ *   `~/.claude/projects/<encoded-cwd>/<cliSessionId>.jsonl`
+ * where `<encoded-cwd>` is the absolute working directory with both `/` and
+ * `.` replaced by `-`. `claude -r <id>` resolves the session strictly within
+ * the encoded dir for the *current* cwd, so a session created inside a
+ * worktree cannot be resumed from the project root unless its file is
+ * relocated.
+ */
+function encodeClaudeCwd(cwd: string): string {
+  return cwd.replace(/[/.]/g, '-');
+}
+
+function claudeProjectDir(cwd: string): string {
+  return path.join(os.homedir(), '.claude', 'projects', encodeClaudeCwd(cwd));
+}
 
 export class ClaudeProvider implements CliProvider {
   readonly meta: CliProviderMeta = {
@@ -24,6 +44,7 @@ export class ClaudeProvider implements CliProvider {
       shiftEnterNewline: true,
       pendingPromptTrigger: 'startup-arg',
       planModeArg: '--permission-mode plan',
+      interruptKey: 'Escape',
     },
     defaultContextWindowSize: 200_000,
   };
@@ -44,10 +65,22 @@ export class ClaudeProvider implements CliProvider {
     return env;
   }
 
-  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string }): string[] {
+  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string }): string[] {
     const args: string[] = [];
     if (opts.cliSessionId) {
       if (opts.isResume) {
+        // Defensive diagnostic: claude -r looks strictly under the current cwd's
+        // encoded project dir. If the file isn't there, the spawn will fail with
+        // "No conversation found" and the tab will auto-close on PTY exit.
+        if (opts.cwd) {
+          const expected = path.join(claudeProjectDir(opts.cwd), `${opts.cliSessionId}.jsonl`);
+          if (!fs.existsSync(expected)) {
+            console.warn(
+              '[claude-provider] resuming session but expected jsonl is missing — claude -r will fail:',
+              expected,
+            );
+          }
+        }
         args.push('-r', opts.cliSessionId);
       } else {
         args.push('--session-id', opts.cliSessionId);
@@ -98,6 +131,52 @@ export class ClaudeProvider implements CliProvider {
 
   getShiftEnterSequence(): string | null {
     return '\x1b[13;2u';
+  }
+
+  /**
+   * Move every `*.jsonl` session file out of the encoded-`fromCwd` project
+   * directory and into the encoded-`toCwd` directory, so `claude -r <id>`
+   * can find them after a per-session worktree has been pruned. Best-effort:
+   * skips files whose name already exists at the destination, swallows IO
+   * errors, and removes the source dir if it ends up empty.
+   */
+  relocateSessionFiles(fromCwd: string, toCwd: string): void {
+    if (fromCwd === toCwd) return;
+    const fromDir = claudeProjectDir(fromCwd);
+    const toDir = claudeProjectDir(toCwd);
+    if (!fs.existsSync(fromDir)) return;
+    let movedAny = false;
+    try {
+      fs.mkdirSync(toDir, { recursive: true });
+      for (const name of fs.readdirSync(fromDir)) {
+        if (!name.endsWith('.jsonl')) continue;
+        const src = path.join(fromDir, name);
+        const dest = path.join(toDir, name);
+        if (fs.existsSync(dest)) continue; // never clobber an existing session at the destination
+        try {
+          fs.renameSync(src, dest);
+          movedAny = true;
+        } catch {
+          // Cross-device or permission edge case — fall back to copy + unlink
+          try {
+            fs.copyFileSync(src, dest);
+            fs.unlinkSync(src);
+            movedAny = true;
+          } catch (copyErr) {
+            console.warn('[claude-provider] relocateSessionFiles: failed to move', src, '->', dest, copyErr);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[claude-provider] relocateSessionFiles failed:', err);
+    }
+    // Best-effort: drop the now-empty source dir so it doesn't pollute Claude's project list.
+    // Skip the rescan entirely if nothing moved — the dir's contents are unchanged.
+    if (movedAny) {
+      try {
+        if (fs.readdirSync(fromDir).length === 0) fs.rmdirSync(fromDir);
+      } catch { /* non-fatal */ }
+    }
   }
 
   parseCostFromOutput(rawText: string): { totalCostUsd: number } | null {

@@ -4,7 +4,7 @@ import { initTabBar } from './components/tab-bar.js';
 import { initSplitLayout } from './components/split-layout.js';
 import { initKeybindings } from './keybindings.js';
 import { handlePtyData, destroyTerminal, updateCostDisplay, updateContextDisplay } from './components/terminal-pane.js';
-import { setIdle, setHookStatus, notifyInterrupt } from './session-activity.js';
+import { setIdle, setHookStatus } from './session-activity.js';
 import { parseCost, setCostData, onChange as onCostChange } from './session-cost.js';
 import { parseTitle, clearSession as clearTitleSession } from './session-title.js';
 import { setContextData, onChange as onContextChange } from './session-context.js';
@@ -37,8 +37,8 @@ import type { InspectorEvent } from '../shared/types.js';
 import { getContext } from './session-context.js';
 import { initSessionInspector } from './components/session-inspector.js';
 import { loadProviderMetas } from './provider-availability.js';
-import { applyTheme, DEFAULT_THEME_ID } from './themes.js';
-import { updateAllTerminalThemes } from './components/terminal-pane.js';
+import { DEFAULT_THEME_ID } from './themes.js';
+import { applyThemeAndPropagate } from './components/terminal-pane.js';
 
 let isQuitting = false;
 window.vibeyard.app.onQuitting(() => {
@@ -55,9 +55,6 @@ async function main(): Promise<void> {
       handlePtyData(sessionId, data);
       parseCost(sessionId, data);
       parseTitle(sessionId, data);
-      if (data.includes('Interrupted')) {
-        notifyInterrupt(sessionId);
-      }
       // Forward to P2P share if active
       if (isSharing(sessionId)) {
         forwardPtyData(sessionId, data);
@@ -202,8 +199,7 @@ async function main(): Promise<void> {
 
   // Apply the user's theme before any terminal spawns from restored sessions.
   const applyCurrentTheme = () => {
-    const { theme, changed } = applyTheme(appState.preferences.theme ?? DEFAULT_THEME_ID);
-    if (changed) updateAllTerminalThemes(theme.xterm);
+    applyThemeAndPropagate(appState.preferences.theme ?? DEFAULT_THEME_ID);
   };
   applyCurrentTheme();
   appState.on('preferences-changed', applyCurrentTheme);
