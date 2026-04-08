@@ -71,6 +71,23 @@ describe('attachClipboardCopyHandler', () => {
     expect(result).toBe(false);
   });
 
+  it('returns false on Cmd/Ctrl+B so the document toggle-sidebar shortcut fires', () => {
+    const terminal = new FakeTerminal();
+    attachClipboardCopyHandler(terminal as any);
+
+    expect(terminal.simulateKey({ ctrlKey: true, key: 'b', type: 'keydown' })).toBe(false);
+    expect(terminal.simulateKey({ metaKey: true, key: 'b', type: 'keydown' })).toBe(false);
+    expect(terminal.simulateKey({ metaKey: true, key: 'B', type: 'keydown' })).toBe(false);
+  });
+
+  it('does not intercept Ctrl+Shift+B or Ctrl+Alt+B (reserved for other uses)', () => {
+    const terminal = new FakeTerminal();
+    attachClipboardCopyHandler(terminal as any);
+
+    expect(terminal.simulateKey({ ctrlKey: true, shiftKey: true, key: 'B', type: 'keydown' })).toBe(true);
+    expect(terminal.simulateKey({ ctrlKey: true, altKey: true, key: 'b', type: 'keydown' })).toBe(true);
+  });
+
   it('returns true for unhandled keys', () => {
     const terminal = new FakeTerminal();
     attachClipboardCopyHandler(terminal as any);

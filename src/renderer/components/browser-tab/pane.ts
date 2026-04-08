@@ -458,6 +458,11 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
       const metadata = e.args[0] as Omit<ElementInfo, 'activeSelector'>;
       const info: ElementInfo = { ...metadata, activeSelector: metadata.selectors[0] };
       insertElementReference(instance, info);
+      // Pop out of inspect mode after a successful pick so the user can
+      // click UI / type in the instruction panel without the webview
+      // swallowing every click. toggleInspectMode preserves the panel
+      // because lastSelectedElement is now set.
+      if (instance.inspectMode) toggleInspectMode(instance);
     } else if (e.channel === 'flow-element-picked') {
       const { metadata, x, y } = e.args[0] as { metadata: FlowPickerMetadata; x: number; y: number };
       showFlowPicker(instance, metadata, x, y);
