@@ -26,7 +26,13 @@ export function initKeybindings(): void {
   window.vibeyard.menu.onGotoSession((index) => appState.gotoSession(index));
   window.vibeyard.menu.onToggleDebug(() => toggleDebugPanel());
   window.vibeyard.menu.onToggleInspector(() => toggleInspector());
+  // Debounce Cmd+W so a rapid double-press can't accidentally close two tabs.
+  let lastCloseAt = 0;
+  const CLOSE_SESSION_DEBOUNCE_MS = 300;
   window.vibeyard.menu.onCloseSession(() => {
+    const now = Date.now();
+    if (now - lastCloseAt < CLOSE_SESSION_DEBOUNCE_MS) return;
+    lastCloseAt = now;
     const project = appState.activeProject;
     const session = appState.activeSession;
     if (project && session) appState.removeSession(project.id, session.id);
