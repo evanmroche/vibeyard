@@ -1,28 +1,15 @@
 import type { PreservedWorktreeRecord, ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
 import type { StateContext } from './defaults.js';
-import {
-  addSessionToActiveGroup,
-  getActiveGroup,
-  findGroupBySession,
-  applyActiveGroupChange,
-} from './groups.js';
 
 /**
  * Common tail of every session-creation factory: append the session to the
  * project, mark it active, push to nav history, optionally add to swarm,
  * persist, and emit the standard add+change events.
- *
- * New sessions always land in the active group; the active group's
- * `sessionIds` + `activeSessionId` are kept in lockstep with the project-level
- * `sessions` and `activeSessionId` fields.
  */
 function commitNewSession(ctx: StateContext, project: ProjectRecord, session: SessionRecord, addToSwarm = false): void {
   project.sessions.push(session);
   project.activeSessionId = session.id;
-  addSessionToActiveGroup(project, session.id);
-  const activeGroup = getActiveGroup(project);
-  activeGroup.activeSessionId = session.id;
   ctx.pushNav(session.id);
   if (addToSwarm && project.layout.mode === 'swarm') {
     project.layout.splitPanes.push(session.id);
@@ -36,20 +23,9 @@ function commitNewSession(ctx: StateContext, project: ProjectRecord, session: Se
  * Activate an existing session in the project (used by factories that
  * dedupe by URL/file path/cli session id). Pushes to nav history,
  * persists, and emits `session-changed` only.
- *
- * If the existing session lives in a non-active group, the containing group
- * becomes active (stashing / loading layout state via the groups helpers).
  */
 function activateExisting(ctx: StateContext, project: ProjectRecord, session: SessionRecord): SessionRecord {
-  const containingGroup = findGroupBySession(project, session.id);
-  if (containingGroup && containingGroup.id !== project.activeGroupId) {
-    applyActiveGroupChange(project, containingGroup.id);
-    ctx.emit('active-group-changed', { projectId: project.id, groupId: containingGroup.id });
-    ctx.emit('layout-changed');
-  }
   project.activeSessionId = session.id;
-  const activeGroup = getActiveGroup(project);
-  activeGroup.activeSessionId = session.id;
   ctx.pushNav(session.id);
   ctx.persist();
   ctx.emit('session-changed');
