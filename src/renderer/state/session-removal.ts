@@ -67,8 +67,8 @@ export function removeSessionsFromRightImpl(ctx: StateContext, projectId: string
   const sourceIds = project.sessions.map((s) => s.id);
   const idx = sourceIds.indexOf(sessionId);
   if (idx === -1) return;
-  const ids = sourceIds.slice(idx + 1);
-  for (const id of ids) removeSessionImpl(ctx, projectId, id);
+  const toClose = ids.slice(idx + 1);
+  for (const id of toClose) removeSessionImpl(ctx, projectId, id);
 }
 
 export function removeSessionsFromLeftImpl(ctx: StateContext, projectId: string, sessionId: string): void {
@@ -77,8 +77,8 @@ export function removeSessionsFromLeftImpl(ctx: StateContext, projectId: string,
   const sourceIds = project.sessions.map((s) => s.id);
   const idx = sourceIds.indexOf(sessionId);
   if (idx === -1) return;
-  const ids = sourceIds.slice(0, idx);
-  for (const id of ids) removeSessionImpl(ctx, projectId, id);
+  const toClose = ids.slice(0, idx);
+  for (const id of toClose) removeSessionImpl(ctx, projectId, id);
 }
 
 export function removeOtherSessionsImpl(ctx: StateContext, projectId: string, sessionId: string): void {

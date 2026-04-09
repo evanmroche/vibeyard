@@ -214,6 +214,9 @@ describe('closeSessionWorktree', () => {
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('merged');
+    expect(result.reason).toContain('1 commit merged into main');
+    expect(result.reason).toContain('conflicts auto-resolved favoring session work');
+    expect(result.reason).toContain('-X ours');
   });
 
   it('preserves when -X ours also fails, leaving merge state intact for the fix-agent', async () => {
@@ -325,5 +328,82 @@ describe('closeSessionWorktree', () => {
     // agentWasRunning alone is not enough — only fires alongside dirty state.
     expect(result.status).toBe('merged');
     expect(result.reason).toBe('no changes');
+  });
+
+  it('preserves with a specific reason when the worktree has unresolved merge conflicts', async () => {
+    // Repro for the primary bug: user ran `git merge main` in the worktree,
+    // it conflicted, they closed the tab. Without this guard, `git add -A`
+    // would stage the conflict markers as resolved and the later
+    // fast-forward would ship `<<<<<<<` markers into main.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, 'UU file.ts\n'); // status --porcelain with unmerged entry
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('unresolved merge conflicts');
+    expect(result.worktreePath).toBe(wt);
+
+    // Auto-commit must NEVER run — only the single status read should fire.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toEqual(['status', '--porcelain']);
+  });
+
+  it('preserves on every flavor of unmerged porcelain status code', async () => {
+    // Regression guard against future regex narrowing. Every two-letter
+    // unmerged code from git-status(1) must trigger the bail-out.
+    const codes = ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'];
+
+    for (const code of codes) {
+      calls = [];
+      queue = [];
+      mockFs.existsSync.mockReturnValue(true);
+      queueResponse(null, `${code} file.ts\n`);
+
+      const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+      expect(result.status, `code ${code} should preserve`).toBe('preserved');
+      expect(result.reason, `code ${code} should mention unresolved conflicts`).toContain(
+        'unresolved merge conflicts',
+      );
+      expect(calls, `code ${code} should not trigger auto-commit`).toHaveLength(1);
+    }
+  });
+
+  it('takes precedence over the agent-running bail-out for unmerged paths', async () => {
+    // If both the agent was running AND the worktree has unresolved
+    // conflicts, the more specific conflict reason should win — the user
+    // needs to know the tree is in a bad merge state, not just "review WIP".
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, 'UU file.ts\n');
+
+    const result = await closeSessionWorktree(
+      '/repo',
+      wt,
+      'vibeyard/abc',
+      'main',
+      'test',
+      'claude',
+      true,
+    );
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('unresolved merge conflicts');
+    expect(result.reason).not.toContain('agent was still running');
+  });
+
+  it('reports merge --abort failure separately when -X ours also fails', async () => {
+    // If the first merge conflicts AND `git merge --abort` itself fails
+    // (corrupt index, lock file, etc.), the `-X ours` retry is doomed
+    // because the merge state is still in place. Reason should blame the
+    // broken abort, not the conflict.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');              // status (clean)
+    queueResponse(null, '1\n');           // rev-list
+    queueResponse(fail('CONFLICT'), '');  // merge baseBranch fails
+    queueResponse(fail('abort failed'), ''); // merge --abort fails
+    queueResponse(fail('CONFLICT'), '');  // merge -X ours also fails
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('merge --abort failed');
+    expect(result.reason).toContain('inconsistent merge state');
   });
 });
