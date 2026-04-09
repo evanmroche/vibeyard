@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
 import { getProvider } from './providers/registry';
+import { getGitFiles } from './git-status';
 
 export type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
 
@@ -379,6 +380,26 @@ export async function closeSessionWorktree(
       ? `${baseReason} — conflicts auto-resolved favoring session work (-X ours)`
       : baseReason,
   };
+}
+
+/**
+ * Return the list of paths currently in an unmerged state inside a
+ * preserved worktree (the files the user needs to resolve). Delegates to
+ * `getGitFiles` in git-status.ts, which already runs porcelain v2 and
+ * surfaces unmerged entries as `{ area: 'conflicted' }`. Best-effort:
+ * returns `[]` on any failure (worktree gone, git unreachable, etc.).
+ */
+export async function getConflictFiles(worktreePath: string): Promise<string[]> {
+  try {
+    const entries = await getGitFiles(worktreePath);
+    const seen = new Set<string>();
+    for (const e of entries) {
+      if (e.area === 'conflicted') seen.add(e.path);
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
 }
 
 /**

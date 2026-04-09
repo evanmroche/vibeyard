@@ -71,6 +71,7 @@ export interface VibeyardApi {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
+    getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
   };
   update: {
     checkNow(): Promise<void>;
@@ -234,6 +235,8 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning),
     reveal: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
+    getConflictFiles: (projectPath: string, worktreePath: string) =>
+      ipcRenderer.invoke('worktree:getConflictFiles', projectPath, worktreePath),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),

@@ -70,10 +70,22 @@ export interface WorktreeCloseResult {
 /**
  * Persisted record of a worktree whose auto-merge couldn't be auto-resolved
  * after a tab close. Surfaced in the topbar merge indicator until the user
- * dismisses it. Survives app restarts.
+ * explicitly dismisses it (or the conflicts are resolved and auto-clear is
+ * on). Survives app restarts.
+ *
+ * **Persistence contract:** a record is removed only when the user clicks ×
+ * (explicit dismiss) or when a `closeSessionWorktree` call returns status
+ * `'merged'` *and* `Preferences.autoClearResolvedConflicts !== false`.
+ * Launching a Fix session does NOT remove the record — it only sets
+ * `activeFixSessionId` so the dropdown can dedupe.
  */
 export interface PreservedWorktreeRecord {
-  /** The original session id, used as a stable key in the merge tracker. */
+  /**
+   * Stable identity of the record. This is the id of the session that
+   * *originally* produced the preserved state — it does NOT change when a
+   * Fix session is launched, so the record survives iterative resolution
+   * attempts without drift.
+   */
   sessionId: string;
   projectId: string;
   sessionName: string;
@@ -83,6 +95,26 @@ export interface PreservedWorktreeRecord {
   reason: string;
   /** ISO timestamp the merge was preserved. */
   preservedAt: string;
+  /**
+   * Session id of the currently-open "Fix: …" tab working on this record,
+   * if any. Set by `launchConflictFix` when it creates (or adopts) a Fix
+   * session, cleared when that session closes. Used for dedupe (a second
+   * click on the dropdown row activates the existing tab instead of
+   * creating a duplicate) and for rendering a "Resolving…" chip.
+   */
+  activeFixSessionId?: string;
+  /**
+   * Cached list of conflicted paths from `git status --porcelain` (only the
+   * unmerged entries). Filled lazily by the dropdown the first time a row
+   * is rendered, re-fetched whenever the record is re-preserved.
+   */
+  conflictFiles?: string[];
+  /**
+   * ISO timestamp when the underlying merge actually succeeded. Set only
+   * when `Preferences.autoClearResolvedConflicts === false` — otherwise the
+   * record is removed outright on merge success.
+   */
+  resolvedAt?: string;
 }
 
 export interface GitFileEntry {
@@ -213,6 +245,13 @@ export interface Preferences {
   insightsEnabled: boolean;
   autoTitleEnabled: boolean;
   worktreePerSession?: boolean;
+  /**
+   * When true (default), a preserved worktree is auto-removed from the
+   * topbar the moment its underlying merge actually succeeds. Turn off to
+   * keep an audit trail: resolved records stay in a muted "Resolved ✓"
+   * state until the user dismisses them explicitly.
+   */
+  autoClearResolvedConflicts?: boolean;
   /**
    * When true (default), the main process scans each CLI session's PTY output
    * for localhost dev-server URLs (Vite, Next, Nuxt, etc.) and surfaces them

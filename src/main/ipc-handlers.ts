@@ -10,7 +10,7 @@ import { loadState, saveState, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
-import { createSessionWorktree, closeSessionWorktree } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, getConflictFiles } from './worktree-manager';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
 import { watchFile as watchFileForChanges, unwatchFile as unwatchFileForChanges, setFileWatcherWindow } from './file-watcher';
 import { registerMcpHandlers } from './mcp-ipc-handlers';
@@ -337,6 +337,18 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
     closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
   );
+
+  ipcMain.handle('worktree:getConflictFiles', (_event, projectPath: string, worktreePath: string) => {
+    // Same safety check as worktree:reveal: refuse paths outside the
+    // project's own .vibeyard-worktrees/ container.
+    const resolvedProject = path.resolve(projectPath);
+    const resolvedWorktree = path.resolve(worktreePath);
+    const allowedPrefix = resolvedProject + path.sep + '.vibeyard-worktrees' + path.sep;
+    if (!resolvedWorktree.startsWith(allowedPrefix)) {
+      return Promise.resolve<string[]>([]);
+    }
+    return getConflictFiles(resolvedWorktree);
+  });
 
   ipcMain.handle('worktree:reveal', (_event, projectPath: string, worktreePath: string) => {
     // Only allow paths under <projectPath>/.vibeyard-worktrees/ — refuses

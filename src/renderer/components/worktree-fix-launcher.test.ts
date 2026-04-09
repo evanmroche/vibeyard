@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { PreservedWorktreeRecord, SessionRecord } from '../../shared/types.js';
+import type { PreservedWorktreeRecord, SessionRecord, ProjectRecord } from '../../shared/types.js';
 
 const mocks = vi.hoisted(() => ({
   setPendingPrompt: vi.fn(),
   appState: {
     activeProjectId: 'p1' as string | null,
+    projects: [] as ProjectRecord[],
+    updatePreservedWorktree: vi.fn(),
     removePreservedWorktree: vi.fn(),
     setActiveProject: vi.fn(),
+    setActiveSession: vi.fn(),
     addConflictFixSession: vi.fn<(record: PreservedWorktreeRecord) => SessionRecord | undefined>(),
   },
 }));
@@ -48,10 +51,24 @@ function fakeSession(id = 'new-session-id'): SessionRecord {
   };
 }
 
+function fakeProject(sessions: SessionRecord[] = []): ProjectRecord {
+  return {
+    id: 'p1',
+    name: 'proj',
+    path: '/proj',
+    sessions,
+    activeSessionId: null,
+    layout: { mode: 'swarm', splitPanes: [], splitDirection: 'horizontal' },
+  };
+}
+
 beforeEach(() => {
   mocks.appState.activeProjectId = 'p1';
+  mocks.appState.projects = [fakeProject()];
+  mocks.appState.updatePreservedWorktree.mockReset();
   mocks.appState.removePreservedWorktree.mockReset();
   mocks.appState.setActiveProject.mockReset();
+  mocks.appState.setActiveSession.mockReset();
   mocks.appState.addConflictFixSession.mockReset();
   mocks.setPendingPrompt.mockReset();
 });
@@ -73,16 +90,27 @@ describe('buildConflictFixPrompt', () => {
 });
 
 describe('launchConflictFix', () => {
-  it('removes the preserved record before creating the session', () => {
+  it('does NOT remove the preserved record — persistence contract', () => {
     mocks.appState.addConflictFixSession.mockReturnValue(fakeSession());
 
     launchConflictFix(fixRecord());
 
-    // Removal must happen before session creation to dedupe rage-clicks.
-    const removeOrder = mocks.appState.removePreservedWorktree.mock.invocationCallOrder[0];
-    const createOrder = mocks.appState.addConflictFixSession.mock.invocationCallOrder[0];
-    expect(removeOrder).toBeLessThan(createOrder);
-    expect(mocks.appState.removePreservedWorktree).toHaveBeenCalledWith('orig-session');
+    expect(mocks.appState.removePreservedWorktree).not.toHaveBeenCalled();
+  });
+
+  it('links the new fix session back to the preserved record', () => {
+    const session = fakeSession('new-id-123');
+    mocks.appState.addConflictFixSession.mockReturnValue(session);
+
+    launchConflictFix(fixRecord());
+
+    expect(mocks.appState.updatePreservedWorktree).toHaveBeenCalledWith(
+      'orig-session',
+      expect.objectContaining({
+        activeFixSessionId: 'new-id-123',
+        resolvedAt: undefined,
+      }),
+    );
   });
 
   it('creates a fix session and sets the pending prompt on it', () => {
@@ -99,7 +127,7 @@ describe('launchConflictFix', () => {
     );
   });
 
-  it('does not switch projects when the record already belongs to the active project', () => {
+  it('does not switch projects when the record belongs to the active project', () => {
     mocks.appState.activeProjectId = 'p1';
     mocks.appState.addConflictFixSession.mockReturnValue(fakeSession());
 
@@ -110,6 +138,9 @@ describe('launchConflictFix', () => {
 
   it('switches projects when the record is from a non-active project', () => {
     mocks.appState.activeProjectId = 'p1';
+    // Ensure the p2 project exists in the mock so the dedupe lookup is valid
+    // (even though no session id links back to it yet).
+    mocks.appState.projects = [fakeProject()];
     mocks.appState.addConflictFixSession.mockReturnValue(fakeSession());
 
     launchConflictFix(fixRecord({ projectId: 'p2' }));
@@ -117,25 +148,43 @@ describe('launchConflictFix', () => {
     expect(mocks.appState.setActiveProject).toHaveBeenCalledWith('p2');
   });
 
-  it('is a safe no-op on the second of two rapid clicks', () => {
-    // Second click: simulates addConflictFixSession returning undefined
-    // because removePreservedWorktree just wiped the record.
-    mocks.appState.addConflictFixSession.mockReturnValueOnce(fakeSession('first'));
-    mocks.appState.addConflictFixSession.mockReturnValueOnce(undefined);
+  it('activates an existing fix session instead of creating a duplicate', () => {
+    const existing = fakeSession('existing-fix');
+    mocks.appState.projects = [fakeProject([existing])];
 
-    launchConflictFix(fixRecord());
-    launchConflictFix(fixRecord());
+    launchConflictFix(fixRecord({ activeFixSessionId: 'existing-fix' }));
 
-    expect(mocks.setPendingPrompt).toHaveBeenCalledTimes(1);
+    expect(mocks.appState.addConflictFixSession).not.toHaveBeenCalled();
+    expect(mocks.appState.setActiveSession).toHaveBeenCalledWith('p1', 'existing-fix');
+    expect(mocks.setPendingPrompt).not.toHaveBeenCalled();
   });
 
-  it('bails silently when the target project no longer exists', () => {
+  it('clears stale activeFixSessionId and creates a new session when the linked fix tab is gone', () => {
+    // Record points at 'stale-fix' but the project has no such session.
+    mocks.appState.projects = [fakeProject([])];
+    const newSession = fakeSession('fresh-fix');
+    mocks.appState.addConflictFixSession.mockReturnValue(newSession);
+
+    launchConflictFix(fixRecord({ activeFixSessionId: 'stale-fix' }));
+
+    // The stale link is cleared first, then the new session is linked.
+    expect(mocks.appState.updatePreservedWorktree).toHaveBeenCalledWith(
+      'orig-session',
+      { activeFixSessionId: undefined },
+    );
+    expect(mocks.appState.addConflictFixSession).toHaveBeenCalledTimes(1);
+    expect(mocks.appState.updatePreservedWorktree).toHaveBeenCalledWith(
+      'orig-session',
+      expect.objectContaining({ activeFixSessionId: 'fresh-fix' }),
+    );
+  });
+
+  it('bails silently when addConflictFixSession returns undefined', () => {
     mocks.appState.addConflictFixSession.mockReturnValue(undefined);
 
     expect(() => launchConflictFix(fixRecord())).not.toThrow();
-    // Record is still removed — graceful degradation.
-    expect(mocks.appState.removePreservedWorktree).toHaveBeenCalled();
-    // But no prompt is set because there's no session.
+    // Record is NOT removed — the user still sees the conflict in the topbar.
+    expect(mocks.appState.removePreservedWorktree).not.toHaveBeenCalled();
     expect(mocks.setPendingPrompt).not.toHaveBeenCalled();
   });
 });

@@ -58,6 +58,7 @@ export interface VibeyardApi {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: ProviderId, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
+    getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
   };
   update: {
     checkNow(): Promise<void>;

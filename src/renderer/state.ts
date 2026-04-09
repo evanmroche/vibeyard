@@ -263,6 +263,44 @@ class AppState {
     }
   }
 
+  /**
+   * Apply a partial patch to a preserved worktree record. Shallow-compares
+   * each patch key against the current value and skips persist + emit when
+   * nothing would actually change — guards idempotent writes from the
+   * lazy conflict-files fetcher against triggering re-render storms.
+   * To clear an optional field, pass `undefined` for it.
+   */
+  updatePreservedWorktree(
+    sessionId: string,
+    patch: Partial<PreservedWorktreeRecord>,
+  ): void {
+    if (!this.state.preservedWorktrees) return;
+    const idx = this.state.preservedWorktrees.findIndex(r => r.sessionId === sessionId);
+    if (idx === -1) return;
+    const current = this.state.preservedWorktrees[idx];
+    let diff = false;
+    for (const key of Object.keys(patch) as (keyof PreservedWorktreeRecord)[]) {
+      if (current[key] !== patch[key]) { diff = true; break; }
+    }
+    if (!diff) return;
+    const next = [...this.state.preservedWorktrees];
+    next[idx] = { ...current, ...patch };
+    this.state.preservedWorktrees = next;
+    this.persist();
+    this.emit('preserved-worktrees-changed');
+  }
+
+  /**
+   * Find the preserved worktree record (if any) whose `activeFixSessionId`
+   * matches the given session id — i.e. the "parent" record a Fix session
+   * is currently working on. Returns undefined if none.
+   */
+  findPreservedByFixSessionId(fixSessionId: string): PreservedWorktreeRecord | undefined {
+    return this.state.preservedWorktrees?.find(
+      r => r.activeFixSessionId === fixSessionId,
+    );
+  }
+
   get appLaunchCount(): number {
     return this.state.appLaunchCount ?? 0;
   }

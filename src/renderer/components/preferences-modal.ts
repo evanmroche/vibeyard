@@ -238,6 +238,25 @@ export function showPreferencesModal(): void {
       worktreeRow.appendChild(worktreePerSessionCheckbox);
       content.appendChild(worktreeRow);
 
+      const autoClearRow = document.createElement('div');
+      autoClearRow.className = 'modal-toggle-field';
+
+      const autoClearLabel = document.createElement('label');
+      autoClearLabel.htmlFor = 'pref-auto-clear-resolved-conflicts';
+      autoClearLabel.textContent = 'Auto-clear resolved merge conflicts';
+
+      const autoClearCheckbox = document.createElement('input');
+      autoClearCheckbox.type = 'checkbox';
+      autoClearCheckbox.id = 'pref-auto-clear-resolved-conflicts';
+      autoClearCheckbox.checked = appState.preferences.autoClearResolvedConflicts !== false;
+      autoClearCheckbox.addEventListener('change', () => {
+        appState.setPreference('autoClearResolvedConflicts', autoClearCheckbox.checked);
+      });
+
+      autoClearRow.appendChild(autoClearLabel);
+      autoClearRow.appendChild(autoClearCheckbox);
+      content.appendChild(autoClearRow);
+
       const devServerRow = document.createElement('div');
       devServerRow.className = 'modal-toggle-field';
 

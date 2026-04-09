@@ -7,6 +7,7 @@ import {
   type InFlightMerge,
 } from '../worktree-merge-tracker.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
+import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
 
 /**
  * Topbar indicator that surfaces in-flight worktree merges and preserved
@@ -20,9 +21,13 @@ import { launchConflictFix } from './worktree-fix-launcher.js';
  * - Spinning glyph when one or more merges are in flight (no conflicts).
  * - Red warning glyph if any preserved conflict exists.
  * - Click → dropdown grouped by "In progress" / "Conflicts". Conflict rows
- *   are clickable: click launches a fix-mode CLI session rooted in the
- *   preserved worktree via launchConflictFix. A small × on each conflict
- *   row dismisses it without launching anything.
+ *   expose three actions: [Fix] launches (or re-activates) a Fix session,
+ *   [Details] opens a full details modal, [×] dismisses the record. The
+ *   row itself is no longer a single click target — it's purely
+ *   informational until the user picks an action. This mirrors the
+ *   persistence contract on `PreservedWorktreeRecord`: launching Fix does
+ *   NOT delete the record, only explicit dismiss (or an eventual
+ *   successful merge) removes it.
  */
 
 const SPINNER_GLYPH = '\u25D0'; // ◐
@@ -48,6 +53,51 @@ function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
 
 function getPreserved(): PreservedWorktreeRecord[] {
   return appState.getPreservedWorktrees();
+}
+
+function formatRelativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const deltaMs = Date.now() - then;
+  if (deltaMs < 0) return 'just now';
+  const s = Math.floor(deltaMs / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+}
+
+function summarizeFiles(files: string[] | undefined): string {
+  if (!files || files.length === 0) return '';
+  const max = 3;
+  const head = files.slice(0, max).map(f => f.split('/').pop() || f).join(', ');
+  if (files.length <= max) {
+    return `${files.length} file${files.length === 1 ? '' : 's'}: ${head}`;
+  }
+  return `${files.length} files: ${head}…`;
+}
+
+function requestConflictFiles(entry: PreservedWorktreeRecord): void {
+  if (entry.conflictFiles !== undefined) return;
+
+  const project = appState.projects.find(p => p.id === entry.projectId);
+  if (!project) return;
+
+  // Fire-and-forget: on success OR failure, cache the result on the record
+  // (`[]` on failure). That single source of truth also blocks retries via
+  // the guard above — no separate "requested" set needed.
+  window.vibeyard.worktree
+    .getConflictFiles(project.path, entry.worktreePath)
+    .then(files => {
+      appState.updatePreservedWorktree(entry.sessionId, { conflictFiles: files });
+    })
+    .catch(err => {
+      console.warn('[worktree] getConflictFiles failed:', err);
+      appState.updatePreservedWorktree(entry.sessionId, { conflictFiles: [] });
+    });
 }
 
 function closeDropdown(): void {
@@ -132,12 +182,95 @@ function buildInFlightRow(entry: { sessionId: string } & InFlightMerge): HTMLEle
   return row;
 }
 
+function buildStatusChip(label: string, variant: 'resolving' | 'resolved'): HTMLElement {
+  const chip = document.createElement('span');
+  chip.className = `status-chip ${variant}`;
+  chip.textContent = label;
+  return chip;
+}
+
 function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
   const row = document.createElement('div');
   row.className = 'merge-row preserved';
+  if (entry.resolvedAt) row.classList.add('resolved');
+  if (entry.activeFixSessionId) row.classList.add('resolving');
+
+  // Lazy-load conflict files on first render of each row.
+  requestConflictFiles(entry);
+
+  // --- Top line: session name + status chip ---
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'session-name';
+  nameEl.textContent = entry.sessionName;
+  top.appendChild(nameEl);
+  if (entry.resolvedAt) {
+    top.appendChild(buildStatusChip('Resolved ✓', 'resolved'));
+  } else if (entry.activeFixSessionId) {
+    top.appendChild(buildStatusChip('Resolving…', 'resolving'));
+  }
+  row.appendChild(top);
+
+  // --- Reason ---
+  const reasonEl = document.createElement('div');
+  reasonEl.className = 'reason';
+  reasonEl.textContent = entry.reason;
+  row.appendChild(reasonEl);
+
+  // --- File list preview (if known) ---
+  if (entry.conflictFiles && entry.conflictFiles.length > 0) {
+    const filesEl = document.createElement('div');
+    filesEl.className = 'file-preview';
+    filesEl.textContent = summarizeFiles(entry.conflictFiles);
+    filesEl.title = entry.conflictFiles.join('\n');
+    row.appendChild(filesEl);
+  }
+
+  // --- Metadata: path + timestamp ---
+  const metaEl = document.createElement('div');
+  metaEl.className = 'meta';
+  const pathEl = document.createElement('span');
+  pathEl.className = 'path';
+  pathEl.textContent = entry.worktreePath;
+  metaEl.appendChild(pathEl);
+  const timeEl = document.createElement('span');
+  timeEl.className = 'timestamp';
+  const rel = formatRelativeTime(entry.resolvedAt ?? entry.preservedAt);
+  timeEl.textContent = entry.resolvedAt ? `Resolved ${rel}` : `Preserved ${rel}`;
+  metaEl.appendChild(timeEl);
+  row.appendChild(metaEl);
+
+  // --- Actions row ---
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+
+  const fixBtn = document.createElement('button');
+  fixBtn.className = 'action fix';
+  fixBtn.textContent = entry.activeFixSessionId ? 'Open Fix Tab' : 'Fix';
+  fixBtn.title = entry.activeFixSessionId
+    ? 'Activate the existing Fix session for this conflict'
+    : 'Launch a Fix session to resolve this conflict';
+  fixBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    launchConflictFix(entry);
+    closeDropdown();
+  });
+  actions.appendChild(fixBtn);
+
+  const detailsBtn = document.createElement('button');
+  detailsBtn.className = 'action details';
+  detailsBtn.textContent = 'Details';
+  detailsBtn.title = 'Show full details for this conflict';
+  detailsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeDropdown();
+    openConflictDetailsModal(entry);
+  });
+  actions.appendChild(detailsBtn);
 
   const dismissBtn = document.createElement('button');
-  dismissBtn.className = 'dismiss';
+  dismissBtn.className = 'action dismiss';
   dismissBtn.textContent = '\u00D7';
   dismissBtn.title = 'Dismiss (will not retry merge)';
   dismissBtn.setAttribute('aria-label', 'Dismiss preserved worktree');
@@ -145,30 +278,9 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
     e.stopPropagation();
     appState.removePreservedWorktree(entry.sessionId);
   });
+  actions.appendChild(dismissBtn);
 
-  const top = document.createElement('div');
-  top.className = 'row-top';
-  const nameEl = document.createElement('span');
-  nameEl.className = 'session-name';
-  nameEl.textContent = entry.sessionName;
-  top.appendChild(nameEl);
-  top.appendChild(dismissBtn);
-  row.appendChild(top);
-
-  const reasonEl = document.createElement('div');
-  reasonEl.className = 'reason';
-  reasonEl.textContent = entry.reason;
-  row.appendChild(reasonEl);
-
-  const pathEl = document.createElement('div');
-  pathEl.className = 'path';
-  pathEl.textContent = entry.worktreePath;
-  row.appendChild(pathEl);
-
-  row.addEventListener('click', () => {
-    launchConflictFix(entry);
-    closeDropdown();
-  });
+  row.appendChild(actions);
 
   return row;
 }

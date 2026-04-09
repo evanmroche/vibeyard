@@ -1,5 +1,5 @@
 import { appState, ProjectRecord } from '../state.js';
-import type { PreservedWorktreeRecord } from '../../shared/types.js';
+import { decidePreservedCloseAction } from '../../shared/worktree-preserved.js';
 import {
   startMerge as startMergeTracker,
   completeMerge as completeMergeTracker,
@@ -223,6 +223,10 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     const project = appState.projects.find(p => p.id === payload.projectId);
     if (!project) return;
     const sessionName = payload.sessionName ?? 'session';
+    // If this closing session is a Fix session for an existing preserved
+    // record, reuse the parent's identity across the close so the row
+    // updates in place instead of accumulating duplicates.
+    const parent = appState.findPreservedByFixSessionId(sessionId);
     startMergeTracker(sessionId, sessionName, payload.worktreeBaseBranch);
     try {
       const result = await window.vibeyard.worktree.close(
@@ -234,28 +238,35 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         payload.providerId ?? 'claude',
         agentWasRunning,
       );
-      if (result.status === 'preserved') {
-        const record: PreservedWorktreeRecord = {
-          sessionId,
-          projectId: payload.projectId,
-          sessionName,
-          worktreePath: result.worktreePath ?? payload.worktreePath,
-          branchName: payload.worktreeBranch,
-          baseBranch: payload.worktreeBaseBranch,
-          reason: result.reason,
-          preservedAt: new Date().toISOString(),
-        };
-        // Add the preserved record BEFORE clearing the in-flight tracker:
-        // both fire renderIndicator, but doing it this order means the first
-        // render goes straight to 'preserved' mode and the second hits the
-        // mode-change guard (one DOM rebuild instead of two).
-        appState.addPreservedWorktree(record);
-        completeMergeTracker(sessionId);
-      } else {
-        completeMergeTracker(sessionId);
-        if (result.status === 'merged' && result.reason !== 'no changes') {
-          console.info(`[worktree] ${result.reason}`);
-        }
+      const action = decidePreservedCloseAction({
+        parent,
+        result,
+        autoClearOnMerged: appState.preferences.autoClearResolvedConflicts !== false,
+        closingSessionId: sessionId,
+        closingSessionName: sessionName,
+        closingProjectId: payload.projectId,
+        worktreeBranch: payload.worktreeBranch,
+        worktreeBaseBranch: payload.worktreeBaseBranch,
+        worktreePath: payload.worktreePath,
+      });
+      switch (action.kind) {
+        case 'add':
+          // Add BEFORE clearing the in-flight tracker: both fire
+          // renderIndicator, this ordering means the first render goes
+          // straight to 'preserved' and the second hits the mode-change
+          // guard (one DOM rebuild instead of two).
+          appState.addPreservedWorktree(action.record);
+          break;
+        case 'update':
+          appState.updatePreservedWorktree(action.sessionId, action.patch);
+          break;
+        case 'remove':
+          appState.removePreservedWorktree(action.sessionId);
+          break;
+      }
+      completeMergeTracker(sessionId);
+      if (result.status === 'merged' && result.reason !== 'no changes') {
+        console.info(`[worktree] ${result.reason}`);
       }
     } catch (err) {
       completeMergeTracker(sessionId);

@@ -32,6 +32,7 @@ export const defaultPreferences: Preferences = {
   insightsEnabled: true,
   autoTitleEnabled: true,
   worktreePerSession: false,
+  autoClearResolvedConflicts: true,
   autoDetectDevServer: true,
   theme: 'midnight-red',
   readinessExcludedProviders: [],

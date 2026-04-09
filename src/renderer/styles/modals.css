@@ -535,6 +535,131 @@
   word-break: break-all;
 }
 
+/* Worktree conflict details modal */
+.worktree-conflict-details-box {
+  min-width: 520px;
+  max-width: 680px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.worktree-conflict-details-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.wcd-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0 0 16px;
+  font-size: 12px;
+}
+
+.wcd-grid dt {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.3px;
+  padding-top: 2px;
+}
+
+.wcd-grid dd {
+  margin: 0;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.wcd-grid dd code {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: var(--text-primary);
+}
+
+.wcd-grid dd .wcd-path {
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+}
+
+.wcd-status {
+  display: inline-block;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-hover);
+}
+
+.wcd-status.preserved {
+  color: #f44336;
+  border-color: #f44336;
+}
+
+.wcd-status.resolving {
+  color: var(--text-primary);
+}
+
+.wcd-status.resolved {
+  color: var(--text-muted);
+}
+
+.wcd-section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+
+.wcd-section-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.wcd-files {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+}
+
+.wcd-files li {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.wcd-files li:last-child {
+  border-bottom: none;
+}
+
+.wcd-files li code {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.wcd-files-empty,
+.wcd-files-loading {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 8px 0;
+}
+
 .config-empty {
   padding: 4px 12px 4px 20px;
   font-size: 11px;

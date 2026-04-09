@@ -111,6 +111,88 @@ describe('preservedWorktrees', () => {
     expect(cb).not.toHaveBeenCalled();
   });
 
+  describe('updatePreservedWorktree', () => {
+    it('applies the patch, persists, and emits', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a', { reason: 'original' }));
+      mockSave.mockClear();
+      const cb = vi.fn();
+      appState.on('preserved-worktrees-changed', cb);
+
+      appState.updatePreservedWorktree('a', {
+        reason: 'updated',
+        activeFixSessionId: 'fix-1',
+      });
+
+      const got = appState.getPreservedWorktrees();
+      expect(got[0].reason).toBe('updated');
+      expect(got[0].activeFixSessionId).toBe('fix-1');
+      expect(mockSave).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears an optional field when the patch sets it to undefined', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a', { activeFixSessionId: 'fix-1' } as Record<string, unknown>));
+
+      appState.updatePreservedWorktree('a', { activeFixSessionId: undefined });
+
+      const got = appState.getPreservedWorktrees();
+      expect(got[0].activeFixSessionId).toBeUndefined();
+    });
+
+    it('is a no-op (no persist, no emit) for an unknown sessionId', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a'));
+      mockSave.mockClear();
+      const cb = vi.fn();
+      appState.on('preserved-worktrees-changed', cb);
+
+      appState.updatePreservedWorktree('does-not-exist', { reason: 'x' });
+
+      expect(mockSave).not.toHaveBeenCalled();
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it('does not touch unrelated records', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a', { reason: 'A' }));
+      appState.addPreservedWorktree(record('b', { reason: 'B' }));
+
+      appState.updatePreservedWorktree('a', { reason: 'A2' });
+
+      const got = appState.getPreservedWorktrees();
+      const a = got.find(r => r.sessionId === 'a')!;
+      const b = got.find(r => r.sessionId === 'b')!;
+      expect(a.reason).toBe('A2');
+      expect(b.reason).toBe('B');
+    });
+  });
+
+  describe('findPreservedByFixSessionId', () => {
+    it('finds a record by its activeFixSessionId', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a'));
+      appState.updatePreservedWorktree('a', { activeFixSessionId: 'fix-xyz' });
+
+      const found = appState.findPreservedByFixSessionId('fix-xyz');
+      expect(found?.sessionId).toBe('a');
+    });
+
+    it('returns undefined when no record is linked to the given fix session', async () => {
+      mockLoad.mockResolvedValue(null);
+      await appState.load();
+      appState.addPreservedWorktree(record('a'));
+
+      expect(appState.findPreservedByFixSessionId('nothing')).toBeUndefined();
+    });
+  });
+
   // Shape-parity guard: main.ts's closeAllSessionWorktreesOnQuit writes
   // PreservedWorktreeRecord directly into state.preservedWorktrees without
   // going through appState. If its constructed shape ever drifts from what
