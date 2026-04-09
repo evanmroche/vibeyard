@@ -160,6 +160,11 @@ export async function createSessionWorktree(
  * If `agentWasRunning` is true and the worktree has uncommitted changes,
  * the worktree is preserved without auto-committing so the user can review
  * mid-turn agent edits before they get merged.
+ *
+ * If the worktree has unresolved merge/rebase/cherry-pick/revert state, it
+ * is preserved untouched (see the inline comment at the guard below for why
+ * auto-committing on top of unmerged entries is unsafe). When the `-X ours`
+ * fallback merge is used, the success `reason` explicitly calls that out.
  */
 export async function closeSessionWorktree(
   projectPath: string,
@@ -179,14 +184,36 @@ export async function closeSessionWorktree(
   // 2. Inspect dirty state (separated from auto-commit so the agent-running
   // gate below can short-circuit before any writes touch the worktree).
   let hasUncommittedChanges = false;
+  let hasUnmergedEntries = false;
   try {
     const { stdout } = await runGit(worktreePath, ['status', '--porcelain']);
     hasUncommittedChanges = stdout.trim().length > 0;
+    // Detect unresolved merge/rebase/cherry-pick/revert state. Two-letter
+    // status codes from `git status --porcelain` for unmerged paths are:
+    // DD (both deleted), AU (added by us), UD (deleted by them), UA (added
+    // by them), DU (deleted by us), AA (both added), UU (both modified).
+    hasUnmergedEntries = stdout
+      .split('\n')
+      .some(line => /^(DD|AU|UD|UA|DU|AA|UU) /.test(line));
   } catch (err) {
     console.warn('[worktree] status check failed:', err);
     return {
       status: 'preserved',
       reason: 'could not read worktree status',
+      worktreePath,
+    };
+  }
+
+  // Refuse to auto-commit while files are in conflict from an in-progress
+  // merge/rebase/cherry-pick/revert. Running `git add -A && git commit` on
+  // top of unmerged entries stages the conflict markers as "resolved" and
+  // the later step that fast-forwards base would silently ship `<<<<<<<`
+  // markers into the user's main branch. Preserve the worktree and surface
+  // the specific reason so the user can resolve manually.
+  if (hasUnmergedEntries) {
+    return {
+      status: 'preserved',
+      reason: 'worktree has unresolved merge conflicts — resolve before closing the session',
       worktreePath,
     };
   }
@@ -248,13 +275,15 @@ export async function closeSessionWorktree(
   }
 
   // 4. Merge base into session branch (brings in any base updates)
+  let conflictsAutoResolved = false;
   try {
     await runGit(worktreePath, ['merge', '--no-edit', baseBranch]);
   } catch {
     // First attempt conflicted — abort and retry with -X ours (favor session work)
-    await tryGit(worktreePath, ['merge', '--abort']);
+    const abortResult = await tryGit(worktreePath, ['merge', '--abort']);
     try {
       await runGit(worktreePath, ['merge', '--no-edit', '-X', 'ours', baseBranch]);
+      conflictsAutoResolved = true;
     } catch {
       // Both strategies failed — leave the -X ours attempt's conflict state
       // in place (MERGE_HEAD, unmerged index entries, conflict markers) so
@@ -263,7 +292,9 @@ export async function closeSessionWorktree(
       // would report "working tree is clean" when launched.
       return {
         status: 'preserved',
-        reason: 'unresolvable merge conflict',
+        reason: abortResult === null
+          ? 'merge --abort failed — worktree is in an inconsistent merge state'
+          : 'unresolvable merge conflict',
         worktreePath,
       };
     }
@@ -341,9 +372,12 @@ export async function closeSessionWorktree(
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);
 
+  const baseReason = `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`;
   return {
     status: 'merged',
-    reason: `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`,
+    reason: conflictsAutoResolved
+      ? `${baseReason} — conflicts auto-resolved favoring session work (-X ours)`
+      : baseReason,
   };
 }
 
