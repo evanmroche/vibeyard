@@ -11,7 +11,6 @@ export type EventType =
   | 'session-added'
   | 'session-removed'
   | 'session-changed'
-  | 'session-moved'
   | 'layout-changed'
   | 'preferences-changed'
   | 'terminal-panel-changed'
@@ -20,10 +19,6 @@ export type EventType =
   | 'readiness-changed'
   | 'sidebar-toggled'
   | 'cli-session-cleared'
-  | 'group-added'
-  | 'group-removed'
-  | 'group-renamed'
-  | 'active-group-changed'
   | 'state-loaded';
 
 export type EventCallback = (data?: unknown) => void;
