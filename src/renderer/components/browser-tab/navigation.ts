@@ -2,6 +2,18 @@ import type { BrowserTabInstance } from './types.js';
 
 const KNOWN_SCHEMES = /^(https?|file|ftp|ftps|about|chrome|data|blob|view-source|javascript|mailto):/i;
 
+const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/;
+
+/**
+ * True when a browser-tab URL is either empty or still pointing at a
+ * localhost-family URL — i.e. safe to overwrite with a freshly-detected
+ * dev-server URL without stomping on the user's manual navigation.
+ */
+export function isStaleLocalUrl(url: string | undefined | null): boolean {
+  if (!url) return true;
+  return LOCAL_URL.test(url);
+}
+
 export function normalizeUrl(url: string): string {
   const trimmed = url.trim();
   if (trimmed && !KNOWN_SCHEMES.test(trimmed)) {

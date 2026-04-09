@@ -752,6 +752,34 @@ body.sidebar-resizing .browser-webview {
   margin-top: 1px;
 }
 
+/*
+ * Linked indicator — shown in the toolbar of browser tabs that are following
+ * a specific CLI session's dev server. Clicking jumps to the linked CLI tab.
+ */
+.browser-linked-indicator {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  background: rgba(15, 155, 88, 0.14);
+  border: 1px solid rgba(15, 155, 88, 0.4);
+  border-radius: 4px;
+  color: #0f9b58;
+  cursor: pointer;
+  font-size: 11px;
+  font-family: inherit;
+  line-height: 26px;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.browser-linked-indicator:hover {
+  background: rgba(15, 155, 88, 0.22);
+}
+
 /* Tab badge */
 .tab-browser-badge {
   font-size: 9px;

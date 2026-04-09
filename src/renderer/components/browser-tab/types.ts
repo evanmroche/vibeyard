@@ -87,4 +87,6 @@ export interface BrowserTabInstance {
   flowPickerOverlay: HTMLDivElement;
   flowPickerMenu: HTMLDivElement;
   flowPickerPending: FlowPickerMetadata | null;
+  /** Teardown for appState subscriptions registered in `createBrowserTabPane`. */
+  linkedCleanup?: () => void;
 }

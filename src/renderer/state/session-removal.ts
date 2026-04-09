@@ -1,5 +1,6 @@
-import type { ContextWindowInfo, CostInfo, SessionRecord } from '../../shared/types.js';
+import type { ContextWindowInfo, CostInfo, ProjectRecord, SessionRecord } from '../../shared/types.js';
 import { getCost } from '../session-cost.js';
+import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
 import { MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
 import { archiveSessionImpl } from './session-history.js';
 
@@ -35,6 +36,15 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
     sessionName: session.name,
     providerId: session.providerId,
   };
+
+  // Unlink any sibling browser-tab sessions that were following this CLI
+  // session's dev server. We keep the browsers around — the user may still
+  // want whatever URL they had loaded — they just stop auto-updating.
+  for (const sibling of project.sessions) {
+    if (sibling.type === 'browser-tab' && sibling.linkedCliSessionId === sessionId) {
+      sibling.linkedCliSessionId = undefined;
+    }
+  }
 
   project.sessions.splice(closedIndex, 1);
   ctx.pruneNav(sessionId);
@@ -153,6 +163,51 @@ export function updateSessionBrowserTabUrlImpl(ctx: StateContext, sessionId: str
   if (!session || session.browserTabUrl === url) return;
   session.browserTabUrl = url;
   ctx.persist();
+}
+
+/**
+ * Called from the `session:devServerDetected` IPC handler. Records the
+ * detected URL on the CLI session and, if a sibling browser-tab session is
+ * linked to it, updates that browser's URL. Emits `session-changed` exactly
+ * once even when the linked browser is also updated, so the tab bar doesn't
+ * re-render twice per detection.
+ *
+ * Note: `detectedDevServerUrl` does get written to disk as part of the state
+ * tree — `migrations.ts` strips it on load since dev servers don't survive
+ * restarts.
+ */
+export function setDetectedDevServerUrlImpl(
+  ctx: StateContext,
+  sessionId: string,
+  url: string,
+): void {
+  if (ctx.state.preferences.autoDetectDevServer === false) return;
+
+  let targetProject: ProjectRecord | undefined;
+  let cliSession: SessionRecord | undefined;
+  for (const project of ctx.state.projects) {
+    const match = project.sessions.find((s) => s.id === sessionId);
+    if (match) {
+      cliSession = match;
+      targetProject = project;
+      break;
+    }
+  }
+  if (!cliSession || !targetProject) return;
+  if (cliSession.detectedDevServerUrl === url) return;
+
+  cliSession.detectedDevServerUrl = url;
+
+  const linked = targetProject.sessions.find(
+    (s) => s.type === 'browser-tab' && s.linkedCliSessionId === sessionId,
+  );
+  if (linked && isStaleLocalUrl(linked.browserTabUrl) && linked.browserTabUrl !== url) {
+    linked.browserTabUrl = url;
+    ctx.persist();
+    ctx.emit('linked-browser-url-changed', { sessionId: linked.id, url });
+  }
+
+  ctx.emit('session-changed');
 }
 
 export function renameSessionImpl(

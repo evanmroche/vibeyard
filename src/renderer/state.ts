@@ -26,6 +26,7 @@ import {
   addDiffViewerSessionImpl,
   addRemoteSessionImpl,
   addBrowserTabSessionImpl,
+  findOrCreateLinkedBrowserTabImpl,
   addFileReaderSessionImpl,
   addMcpInspectorSessionImpl,
   resumeFromHistoryImpl,
@@ -42,6 +43,7 @@ import {
   updateSessionCostImpl,
   updateSessionContextImpl,
   updateSessionBrowserTabUrlImpl,
+  setDetectedDevServerUrlImpl,
   renameSessionImpl,
 } from './state/session-removal.js';
 import {
@@ -412,6 +414,14 @@ class AppState {
 
   updateSessionBrowserTabUrl(sessionId: string, url: string): void {
     updateSessionBrowserTabUrlImpl(this, sessionId, url);
+  }
+
+  setDetectedDevServerUrl(sessionId: string, url: string): void {
+    setDetectedDevServerUrlImpl(this, sessionId, url);
+  }
+
+  findOrCreateLinkedBrowserTab(projectId: string, cliSessionId: string): SessionRecord | undefined {
+    return findOrCreateLinkedBrowserTabImpl(this, projectId, cliSessionId);
   }
 
   renameSession(projectId: string, sessionId: string, name: string, userRenamed?: boolean): void {

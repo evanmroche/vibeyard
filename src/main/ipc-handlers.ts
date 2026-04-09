@@ -21,6 +21,19 @@ import type { ProviderId, GitFileEntry, SettingsValidationResult } from '../shar
 import { analyzeReadiness } from './readiness/analyzer';
 import { expandUserPath } from './fs-utils';
 import { getUsageSnapshot } from './claude-usage';
+import {
+  feedSessionOutput as feedDevServerDetector,
+  clearSession as clearDevServerDetectorSession,
+} from './dev-server-detector';
+
+/** Cached on every `store:save`; read on the PTY data hot path. */
+let autoDetectDevServerEnabled = true;
+try {
+  const initial = loadState();
+  if (initial.preferences?.autoDetectDevServer === false) {
+    autoDetectDevServerEnabled = false;
+  }
+} catch { /* fall back to enabled default */ }
 
 /**
  * Check if a resolved path is within one of the known project directories.
@@ -108,11 +121,18 @@ export function registerIpcHandlers(): void {
         const w = BrowserWindow.getAllWindows()[0];
         if (w && !w.isDestroyed()) {
           w.webContents.send('pty:data', sessionId, data);
+          if (autoDetectDevServerEnabled) {
+            const detected = feedDevServerDetector(sessionId, data);
+            if (detected) {
+              w.webContents.send('session:devServerDetected', sessionId, detected);
+            }
+          }
         }
       },
       (exitCode, signal) => {
         cleanupSessionStatus(sessionId);
         unregisterCodexSession(sessionId);
+        clearDevServerDetectorSession(sessionId);
         if (isSilencedExit(sessionId)) return; // old PTY killed for re-spawn
         const w = BrowserWindow.getAllWindows()[0];
         if (w && !w.isDestroyed()) {
@@ -153,6 +173,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('pty:kill', (_event, sessionId: string) => {
+    clearDevServerDetectorSession(sessionId);
     killPty(sessionId);
   });
 
@@ -188,6 +209,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('store:save', (_event, state: PersistedState) => {
+    autoDetectDevServerEnabled = state.preferences?.autoDetectDevServer !== false;
     saveState(state);
   });
 

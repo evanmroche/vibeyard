@@ -17,10 +17,12 @@ import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 /**
  * Given a pointer event target inside the tab list, returns the session id
  * of the tab that should be activated, or null if the event should be
- * ignored (hit the close button, hit the rename input, or missed all tabs).
+ * ignored (hit the close button, hit the dev-server badge, hit the rename
+ * input, or missed all tabs).
  */
 export function tabIdFromEventTarget(target: Element): string | null {
   if (target.closest('.tab-close')) return null;
+  if (target.closest('.tab-dev-server-badge')) return null;
   if (target.closest('.tab-name input')) return null;
   const tab = target.closest<HTMLElement>('.tab-item');
   if (!tab) return null;
@@ -449,10 +451,15 @@ function render(): void {
     const namePrefix = isDiff ? '<span class="tab-diff-badge">DIFF</span> ' : isMcp ? '<span class="tab-mcp-badge">MCP</span> ' : isFileReader ? '<span class="tab-file-badge">FILE</span> ' : isRemoteTab ? '<span class="tab-remote-badge">P2P</span> ' : isBrowserTab ? '<span class="tab-browser-badge">WEB</span> ' : !isSpecial ? providerIcon : '';
     const shareIndicator = sharing ? '<span class="tab-share-indicator" title="Sharing"></span>' : '';
     const statusDot = isSpecial ? '' : `<span class="tab-status ${getStatus(session.id)}"></span>`;
+    const showDevServerBadge = !isSpecial && !!session.detectedDevServerUrl;
+    const devServerBadge = showDevServerBadge
+      ? `<button class="tab-dev-server-badge" type="button" title="Open linked browser (${esc(session.detectedDevServerUrl!)})" aria-label="Open linked browser for this worktree">🌐</button>`
+      : '';
     tab.innerHTML = `
       ${statusDot}
       <span class="tab-name">${namePrefix}${esc(session.name)}</span>
       ${shareIndicator}
+      ${devServerBadge}
       <span class="tab-close" title="Close session">&times;</span>
     `;
 
@@ -479,6 +486,12 @@ function render(): void {
     // Close button
     tab.querySelector('.tab-close')!.addEventListener('click', () => {
       appState.removeSession(project.id, session.id);
+    });
+
+    // Dev-server badge: open (or switch to) the linked browser tab. The
+    // delegated tab-switch listener ignores this element via tabIdFromEventTarget.
+    tab.querySelector('.tab-dev-server-badge')?.addEventListener('click', () => {
+      appState.findOrCreateLinkedBrowserTab(project.id, session.id);
     });
 
     tab.addEventListener('dragstart', (e) => {

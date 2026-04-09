@@ -1,5 +1,6 @@
 import type { PreservedWorktreeRecord, ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
+import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
 import type { StateContext } from './defaults.js';
 
 /**
@@ -141,6 +142,46 @@ export function addRemoteSessionImpl(
     type: 'remote-terminal',
     remoteHostName: hostSessionName,
     shareMode,
+    cliSessionId: null,
+    createdAt: new Date().toISOString(),
+  };
+  commitNewSession(ctx, project, session);
+  return session;
+}
+
+/**
+ * Find the browser-tab session linked to `cliSessionId`, or create one at
+ * the CLI session's currently detected dev-server URL. Called only from the
+ * 🌐 badge click on a CLI session tab — never automatically.
+ */
+export function findOrCreateLinkedBrowserTabImpl(
+  ctx: StateContext,
+  projectId: string,
+  cliSessionId: string,
+): SessionRecord | undefined {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  if (!project) return undefined;
+  const cliSession = project.sessions.find((s) => s.id === cliSessionId);
+  if (!cliSession) return undefined;
+
+  const existing = project.sessions.find(
+    (s) => s.type === 'browser-tab' && s.linkedCliSessionId === cliSessionId,
+  );
+  if (existing) {
+    const detected = cliSession.detectedDevServerUrl;
+    if (detected && existing.browserTabUrl !== detected && isStaleLocalUrl(existing.browserTabUrl)) {
+      existing.browserTabUrl = detected;
+      ctx.emit('linked-browser-url-changed', { sessionId: existing.id, url: detected });
+    }
+    return activateExisting(ctx, project, existing);
+  }
+
+  const session: SessionRecord = {
+    id: crypto.randomUUID(),
+    name: `Browser: ${cliSession.name}`,
+    type: 'browser-tab',
+    browserTabUrl: cliSession.detectedDevServerUrl,
+    linkedCliSessionId: cliSessionId,
     cliSessionId: null,
     createdAt: new Date().toISOString(),
   };

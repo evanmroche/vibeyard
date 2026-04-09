@@ -238,6 +238,25 @@ export function showPreferencesModal(): void {
       worktreeRow.appendChild(worktreePerSessionCheckbox);
       content.appendChild(worktreeRow);
 
+      const devServerRow = document.createElement('div');
+      devServerRow.className = 'modal-toggle-field';
+
+      const devServerLabel = document.createElement('label');
+      devServerLabel.htmlFor = 'pref-auto-detect-dev-server';
+      devServerLabel.textContent = 'Auto-detect dev server URLs in session output';
+
+      const devServerCheckbox = document.createElement('input');
+      devServerCheckbox.type = 'checkbox';
+      devServerCheckbox.id = 'pref-auto-detect-dev-server';
+      devServerCheckbox.checked = appState.preferences.autoDetectDevServer !== false;
+      devServerCheckbox.addEventListener('change', () => {
+        appState.setPreference('autoDetectDevServer', devServerCheckbox.checked);
+      });
+
+      devServerRow.appendChild(devServerLabel);
+      devServerRow.appendChild(devServerCheckbox);
+      content.appendChild(devServerRow);
+
     } else if (section === 'appearance') {
       const themeRow = document.createElement('div');
       themeRow.className = 'modal-toggle-field';

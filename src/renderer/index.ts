@@ -114,6 +114,12 @@ async function main(): Promise<void> {
     addInspectorEvents(sessionId, events);
   });
 
+  window.vibeyard.session.onDevServerDetected((sessionId, url) => {
+    if (!appState.hasSession(sessionId)) return;
+    logDebugEvent('devServerDetected', sessionId, url);
+    appState.setDetectedDevServerUrl(sessionId, url);
+  });
+
   window.vibeyard.session.onCliSessionId((sessionId, cliSessionId) => {
     logDebugEvent('cliSessionId', sessionId, cliSessionId);
     // Find the project containing this session and persist the CLI session ID

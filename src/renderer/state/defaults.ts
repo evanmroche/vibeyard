@@ -19,6 +19,7 @@ export type EventType =
   | 'readiness-changed'
   | 'sidebar-toggled'
   | 'cli-session-cleared'
+  | 'linked-browser-url-changed'
   | 'state-loaded';
 
 export type EventCallback = (data?: unknown) => void;
@@ -31,6 +32,7 @@ export const defaultPreferences: Preferences = {
   insightsEnabled: true,
   autoTitleEnabled: true,
   worktreePerSession: false,
+  autoDetectDevServer: true,
   theme: 'midnight-red',
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',

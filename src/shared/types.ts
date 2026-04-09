@@ -145,6 +145,14 @@ export interface SessionRecord {
   remoteHostName?: string;
   shareMode?: 'readonly' | 'readwrite';
   browserTabUrl?: string;
+  /**
+   * URL of a dev server detected in this CLI session's PTY output.
+   * Stripped on state load (`migrations.ts`) because dev servers don't
+   * survive app restarts.
+   */
+  detectedDevServerUrl?: string;
+  /** On a browser-tab session, the CLI session whose dev server it follows. */
+  linkedCliSessionId?: string;
 }
 
 export interface ArchivedSession {
@@ -205,6 +213,12 @@ export interface Preferences {
   insightsEnabled: boolean;
   autoTitleEnabled: boolean;
   worktreePerSession?: boolean;
+  /**
+   * When true (default), the main process scans each CLI session's PTY output
+   * for localhost dev-server URLs (Vite, Next, Nuxt, etc.) and surfaces them
+   * as a clickable badge on the session tab. Toggle off to disable detection.
+   */
+  autoDetectDevServer?: boolean;
   defaultProvider?: ProviderId;
   theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;

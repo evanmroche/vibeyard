@@ -18,6 +18,7 @@ export interface VibeyardApi {
     /** @deprecated Use onCliSessionId */
     onClaudeSessionId(callback: (sessionId: string, claudeSessionId: string) => void): () => void;
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
+    onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;

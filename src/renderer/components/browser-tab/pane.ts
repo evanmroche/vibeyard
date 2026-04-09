@@ -8,8 +8,9 @@ import {
   type FlowPickerMetadata,
   type WebviewElement,
 } from './types.js';
+import type { ProjectRecord, SessionRecord } from '../../../shared/types.js';
 import { instances, getPreloadPath } from './instance.js';
-import { navigateTo } from './navigation.js';
+import { navigateTo, isStaleLocalUrl } from './navigation.js';
 import { applyViewport, openViewportDropdown, closeViewportDropdown } from './viewport.js';
 import { toggleInspectMode, insertElementReference } from './inspect-mode.js';
 import { addFlowStep, clearFlow, toggleFlowMode } from './flow-recording.js';
@@ -20,6 +21,25 @@ import {
   sendToCustomSession,
   sendToNewSession,
 } from './session-integration.js';
+
+/**
+ * Resolve the CLI session (and its containing project) that a given
+ * browser-tab session is linked to, if any. Scans `appState.projects`
+ * once — fine for the expected project/session counts.
+ */
+function findLinkedCliSession(
+  browserSessionId: string,
+): { project: ProjectRecord; cliSession: SessionRecord } | null {
+  for (const project of appState.projects) {
+    const browserSession = project.sessions.find((s) => s.id === browserSessionId);
+    if (!browserSession) continue;
+    const linkedId = browserSession.linkedCliSessionId;
+    if (!linkedId) return null;
+    const cliSession = project.sessions.find((s) => s.id === linkedId);
+    return cliSession ? { project, cliSession } : null;
+  }
+  return null;
+}
 
 export function createBrowserTabPane(sessionId: string, url?: string): void {
   if (instances.has(sessionId)) return;
@@ -126,6 +146,14 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   recordBtn.textContent = '\u25CF Record';
   recordBtn.title = 'Record browser flow';
 
+  // Toolbar chip shown when this browser tab is linked to a CLI session.
+  // Always mounted (hidden for non-linked tabs) so the subscription handler
+  // can flip it on without having to insert into the DOM later.
+  const linkedIndicator = document.createElement('button');
+  linkedIndicator.className = 'browser-linked-indicator';
+  linkedIndicator.type = 'button';
+  linkedIndicator.style.display = 'none';
+
   toolbar.appendChild(backBtn);
   toolbar.appendChild(fwdBtn);
   toolbar.appendChild(reloadBtn);
@@ -134,6 +162,7 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   toolbar.appendChild(viewportWrapper);
   toolbar.appendChild(inspectBtn);
   toolbar.appendChild(recordBtn);
+  toolbar.appendChild(linkedIndicator);
   el.appendChild(toolbar);
 
   const viewportContainer = document.createElement('div');
@@ -326,6 +355,62 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   };
   instances.set(sessionId, instance);
 
+  // Memoized indicator state. Each `session-changed` tick fires for many
+  // unrelated reasons (cost updates, activity flips, renames). Skip the DOM
+  // writes when nothing this tab cares about actually changed.
+  let lastLinkedCliId: string | null | undefined = undefined;
+  let lastCliName = '';
+  let lastDetectedUrl: string | undefined;
+
+  const refreshLinkedIndicator = (): void => {
+    const pair = findLinkedCliSession(sessionId);
+    const linkedId = pair?.cliSession.id ?? null;
+    const name = pair?.cliSession.name ?? '';
+    const detected = pair?.cliSession.detectedDevServerUrl;
+    if (linkedId === lastLinkedCliId && name === lastCliName && detected === lastDetectedUrl) return;
+    lastLinkedCliId = linkedId;
+    lastCliName = name;
+    lastDetectedUrl = detected;
+
+    if (!pair) {
+      linkedIndicator.style.display = 'none';
+      linkedIndicator.title = '';
+      linkedIndicator.textContent = '';
+      return;
+    }
+    linkedIndicator.style.display = '';
+    linkedIndicator.textContent = `\u2194 ${name}`;
+    linkedIndicator.title = detected
+      ? `Linked to ${name} · dev server: ${detected}\nClick to jump to CLI session`
+      : `Linked to ${name}\nClick to jump to CLI session`;
+  };
+
+  linkedIndicator.addEventListener('click', () => {
+    const pair = findLinkedCliSession(sessionId);
+    if (!pair) return;
+    appState.setActiveSession(pair.project.id, pair.cliSession.id);
+  });
+
+  refreshLinkedIndicator();
+
+  const onLinkedBrowserUrlChanged = (data?: unknown) => {
+    const evt = data as { sessionId: string; url: string } | undefined;
+    if (!evt || evt.sessionId !== sessionId) return;
+    const currentSrc = instance.webview.src || '';
+    if (!isStaleLocalUrl(currentSrc) || currentSrc === evt.url) return;
+    // navigateTo keeps the URL bar, NTP hide, and history consistent with
+    // manual entry — don't bypass it with a raw `webview.src = ...`.
+    navigateTo(instance, evt.url);
+  };
+
+  const offLinkedBrowserUrlChanged = appState.on('linked-browser-url-changed', onLinkedBrowserUrlChanged);
+  const offSessionChanged = appState.on('session-changed', refreshLinkedIndicator);
+
+  instance.linkedCleanup = () => {
+    offLinkedBrowserUrlChanged();
+    offSessionChanged();
+  };
+
   webview.addEventListener('before-input-event', ((e: CustomEvent & { preventDefault(): void; input: { type: string; key: string; shift: boolean; control: boolean; alt: boolean; meta: boolean } }) => {
     if (e.input.type !== 'keyDown') return;
     const synthetic = {
@@ -498,6 +583,7 @@ export function destroyBrowserTabPane(sessionId: string): void {
   instances.delete(sessionId);
 
   document.removeEventListener('mousedown', instance.viewportOutsideClickHandler);
+  instance.linkedCleanup?.();
 
   // <webview> calls throw if it isn't attached + dom-ready yet. Guard each
   // one individually so a failure can't skip instance.element.remove() below.

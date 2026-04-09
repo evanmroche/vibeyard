@@ -22,6 +22,7 @@ export interface VibeyardApi {
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
     onToolFailure(callback: (sessionId: string, data: ToolFailureData) => void): () => void;
     onInspectorEvents(callback: (sessionId: string, events: InspectorEvent[]) => void): () => void;
+    onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;
@@ -174,6 +175,9 @@ const api: VibeyardApi = {
     onInspectorEvents: (callback) =>
       onChannel('session:inspectorEvents', (sessionId, events) =>
         callback(sessionId as string, events as InspectorEvent[])),
+    onDevServerDetected: (callback) =>
+      onChannel('session:devServerDetected', (sessionId, url) =>
+        callback(sessionId as string, url as string)),
   },
   fs: {
     isDirectory: (path) => ipcRenderer.invoke('fs:isDirectory', path),
