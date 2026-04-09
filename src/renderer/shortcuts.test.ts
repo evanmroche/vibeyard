@@ -363,6 +363,96 @@ describe('ShortcutManager', () => {
   });
 });
 
+describe('normalizeAccelerator (Mac)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { platform: 'MacIntel' });
+  });
+
+  it('converts CmdOrCtrl+J to meta+j on Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('CmdOrCtrl+J')).toBe('meta+j');
+  });
+
+  it('converts CmdOrCtrl+Shift+P to meta+shift+p on Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('CmdOrCtrl+Shift+P')).toBe('meta+shift+p');
+  });
+
+  it('converts Ctrl+` to ctrl+` on Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('Ctrl+`')).toBe('ctrl+`');
+  });
+
+  it('converts CmdOrCtrl+\\ to meta+\\ on Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('CmdOrCtrl+\\')).toBe('meta+\\');
+  });
+
+  it('converts F1 to f1 (no modifiers)', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('F1')).toBe('f1');
+  });
+
+  it('uses fixed ctrl+meta+shift+alt modifier ordering', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    // parseAccelerator only sets one of ctrl/meta for CmdOrCtrl, so we need a
+    // string that explicitly includes all four to exercise ordering.
+    expect(normalizeAccelerator('Ctrl+Cmd+Shift+Alt+X')).toBe('ctrl+meta+shift+alt+x');
+  });
+});
+
+describe('normalizeAccelerator (non-Mac)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { platform: 'Win32' });
+  });
+
+  it('converts CmdOrCtrl+J to ctrl+j on non-Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('CmdOrCtrl+J')).toBe('ctrl+j');
+  });
+
+  it('converts CmdOrCtrl+Shift+P to ctrl+shift+p on non-Mac', async () => {
+    const { normalizeAccelerator } = await import('./shortcuts');
+    expect(normalizeAccelerator('CmdOrCtrl+Shift+P')).toBe('ctrl+shift+p');
+  });
+});
+
+describe('ShortcutManager.getAllNormalizedAccelerators', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { platform: 'MacIntel' });
+    mockAppState.preferences.keybindings = {};
+  });
+
+  it('returns a normalized accelerator for every default shortcut', async () => {
+    const { ShortcutManager, SHORTCUT_DEFAULTS } = await import('./shortcuts');
+    const mgr = new ShortcutManager();
+    const accels = mgr.getAllNormalizedAccelerators();
+    expect(accels.length).toBe(SHORTCUT_DEFAULTS.length);
+    // Every result should be lowercased (no uppercase modifiers or letters).
+    for (const accel of accels) {
+      expect(accel).toBe(accel.toLowerCase());
+    }
+  });
+
+  it('includes meta+j (Cmd+J) on Mac', async () => {
+    const { ShortcutManager } = await import('./shortcuts');
+    const mgr = new ShortcutManager();
+    expect(mgr.getAllNormalizedAccelerators()).toContain('meta+j');
+  });
+
+  it('respects overrides', async () => {
+    mockAppState.preferences.keybindings = { 'project-terminal-alt': 'CmdOrCtrl+Shift+J' };
+    const { ShortcutManager } = await import('./shortcuts');
+    const mgr = new ShortcutManager();
+    const accels = mgr.getAllNormalizedAccelerators();
+    expect(accels).toContain('meta+shift+j');
+    expect(accels).not.toContain('meta+j');
+  });
+});
+
 describe('shortcutManager singleton', () => {
   beforeEach(() => {
     vi.resetModules();

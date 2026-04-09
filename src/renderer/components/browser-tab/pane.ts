@@ -1,5 +1,4 @@
 import { appState } from '../../state.js';
-import { shortcutManager } from '../../shortcuts.js';
 import {
   VIEWPORT_PRESETS,
   type BrowserTabInstance,
@@ -326,18 +325,11 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   };
   instances.set(sessionId, instance);
 
-  webview.addEventListener('before-input-event', ((e: CustomEvent & { preventDefault(): void; input: { type: string; key: string; shift: boolean; control: boolean; alt: boolean; meta: boolean } }) => {
-    if (e.input.type !== 'keyDown') return;
-    const synthetic = {
-      key: e.input.key,
-      ctrlKey: e.input.control,
-      metaKey: e.input.meta,
-      shiftKey: e.input.shift,
-      altKey: e.input.alt,
-      preventDefault: () => e.preventDefault(),
-    } as KeyboardEvent;
-    shortcutManager.matchEvent(synthetic);
-  }) as EventListener);
+  // Keyboard shortcuts from the webview are forwarded by the main process via
+  // `webview:keyForward` — see src/main/webview-shortcut-forward.ts and the
+  // subscriber in src/renderer/keybindings.ts. We don't attach a
+  // before-input-event listener here: the `<webview>` DOM tag does not emit
+  // that event (it's a webContents event on the main side).
 
   // Preload must be set before src to ensure the inspect script is injected
   getPreloadPath().then((p) => {

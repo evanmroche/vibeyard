@@ -21,6 +21,7 @@ import type { ProviderId, GitFileEntry, SettingsValidationResult } from '../shar
 import { analyzeReadiness } from './readiness/analyzer';
 import { expandUserPath } from './fs-utils';
 import { getUsageSnapshot } from './claude-usage';
+import { setInterceptedAccelerators } from './webview-shortcut-forward';
 
 /**
  * Check if a resolved path is within one of the known project directories.
@@ -247,6 +248,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('app:getBrowserPreloadPath', () =>
     path.join(__dirname, '..', '..', 'preload', 'preload', 'browser-tab-preload.js')
   );
+
+  ipcMain.on('webview:setIntercepts', (_event, accels: string[]) => {
+    setInterceptedAccelerators(accels);
+  });
   ipcMain.handle('app:openExternal', (_event, url: string) => {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
