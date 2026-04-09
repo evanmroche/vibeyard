@@ -21,6 +21,7 @@ import type { ProviderId, GitFileEntry, SettingsValidationResult } from '../shar
 import { analyzeReadiness } from './readiness/analyzer';
 import { expandUserPath } from './fs-utils';
 import { getUsageSnapshot } from './claude-usage';
+import { setInterceptedAccelerators } from './webview-shortcut-forward';
 import {
   feedSessionOutput as feedDevServerDetector,
   clearSession as clearDevServerDetectorSession,
