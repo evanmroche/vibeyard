@@ -256,7 +256,11 @@ export async function closeSessionWorktree(
     try {
       await runGit(worktreePath, ['merge', '--no-edit', '-X', 'ours', baseBranch]);
     } catch {
-      await tryGit(worktreePath, ['merge', '--abort']);
+      // Both strategies failed — leave the -X ours attempt's conflict state
+      // in place (MERGE_HEAD, unmerged index entries, conflict markers) so
+      // the preserved worktree actually has something for the fix-agent to
+      // resolve. Aborting here would leave a pristine tree and the agent
+      // would report "working tree is clean" when launched.
       return {
         status: 'preserved',
         reason: 'unresolvable merge conflict',

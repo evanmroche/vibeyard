@@ -216,19 +216,29 @@ describe('closeSessionWorktree', () => {
     expect(result.status).toBe('merged');
   });
 
-  it('preserves when -X ours also fails', async () => {
+  it('preserves when -X ours also fails, leaving merge state intact for the fix-agent', async () => {
     mockFs.existsSync.mockReturnValue(true);
     queueResponse(null, '');
     queueResponse(null, '1\n');
     queueResponse(fail('CONFLICT'), '');
     queueResponse(null, '');             // abort
     queueResponse(fail('CONFLICT'), ''); // -X ours also fails
-    queueResponse(null, '');             // second abort
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('preserved');
     expect(result.reason).toContain('unresolvable merge conflict');
     expect(result.worktreePath).toBe(wt);
+
+    // Regression: the failed -X ours attempt must NOT be aborted. Aborting
+    // would wipe MERGE_HEAD / conflict markers, and the fix-agent launched
+    // from the preserved worktree dropdown would find a clean tree with
+    // nothing to resolve.
+    const mergeCalls = calls.filter(c => c.args[0] === 'merge');
+    expect(mergeCalls.map(c => c.args)).toEqual([
+      ['merge', '--no-edit', 'main'],
+      ['merge', '--abort'],              // only the first-strategy abort
+      ['merge', '--no-edit', '-X', 'ours', 'main'],
+    ]);
   });
 
   it('preserves when project root has uncommitted changes on base branch', async () => {
