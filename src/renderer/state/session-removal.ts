@@ -2,12 +2,6 @@ import type { ContextWindowInfo, CostInfo, SessionRecord } from '../../shared/ty
 import { getCost } from '../session-cost.js';
 import { MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
 import { archiveSessionImpl } from './session-history.js';
-import {
-  removeSessionFromGroups,
-  findGroupBySession,
-  getActiveGroup,
-  applyActiveGroupChange,
-} from './groups.js';
 
 export function findSessionByIdImpl(ctx: StateContext, sessionId: string): SessionRecord | undefined {
   for (const project of ctx.state.projects) {
@@ -21,42 +15,37 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
 
-  // Archive CLI sessions before removing (cost data must be captured before session-removed triggers destroyTerminal)
-  const session = project.sessions.find((s) => s.id === sessionId);
-  if (session && (!session.type || session.type === 'claude') && ctx.state.preferences.sessionHistoryEnabled) {
-    // Skip archiving empty sessions (no CLI activity)
+  const closedIndex = project.sessions.findIndex((s) => s.id === sessionId);
+  if (closedIndex === -1) return;
+  const session = project.sessions[closedIndex];
+
+  // Archive CLI sessions before removing — cost data must be captured before
+  // session-removed triggers destroyTerminal. Skip empty sessions (no CLI activity).
+  if ((!session.type || session.type === 'claude') && ctx.state.preferences.sessionHistoryEnabled) {
     if (session.cliSessionId || getCost(session.id) !== null) {
       archiveSessionImpl(ctx, project, session);
     }
   }
 
   // Capture worktree fields before deletion so the session-removed listener can clean up
-  const worktreeFields = session
-    ? {
-        worktreePath: session.worktreePath,
-        worktreeBranch: session.worktreeBranch,
-        worktreeBaseBranch: session.worktreeBaseBranch,
-        sessionName: session.name,
-        providerId: session.providerId,
-      }
-    : {};
+  const worktreeFields = {
+    worktreePath: session.worktreePath,
+    worktreeBranch: session.worktreeBranch,
+    worktreeBaseBranch: session.worktreeBaseBranch,
+    sessionName: session.name,
+    providerId: session.providerId,
+  };
 
-  project.sessions = project.sessions.filter((s) => s.id !== sessionId);
+  project.sessions.splice(closedIndex, 1);
   ctx.pruneNav(sessionId);
-  removeSessionFromGroups(project, sessionId);
   if (project.activeSessionId === sessionId) {
-    const activeGroup = getActiveGroup(project);
-    project.activeSessionId = activeGroup.activeSessionId ?? activeGroup.sessionIds[0] ?? null;
-    if (project.activeSessionId) {
-      ctx.pushNav(project.activeSessionId);
+    if (project.sessions.length === 0) {
+      project.activeSessionId = null;
     } else {
-      // Active group is now empty — fall back to the first non-empty group.
-      const nonEmpty = project.groups.find((g) => g.sessionIds.length > 0);
-      if (nonEmpty && nonEmpty.id !== project.activeGroupId) {
-        applyActiveGroupChange(project, nonEmpty.id);
-        if (project.activeSessionId) ctx.pushNav(project.activeSessionId);
-        ctx.emit('active-group-changed', { projectId, groupId: nonEmpty.id });
-      }
+      // Fall back to the previous sibling (or the first tab if closing index 0).
+      const newIdx = closedIndex > 0 ? closedIndex - 1 : 0;
+      project.activeSessionId = project.sessions[newIdx].id;
+      ctx.pushNav(project.activeSessionId);
     }
   }
   project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== sessionId);
@@ -72,16 +61,10 @@ export function removeAllSessionsImpl(ctx: StateContext, projectId: string): voi
   for (const id of ids) removeSessionImpl(ctx, projectId, id);
 }
 
-/**
- * Close every session to the right of `sessionId` *within the session's
- * containing group*. Closing operates on the group's visual order (what the
- * user sees in the tab bar), not the flat `project.sessions` list.
- */
 export function removeSessionsFromRightImpl(ctx: StateContext, projectId: string, sessionId: string): void {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
-  const group = findGroupBySession(project, sessionId);
-  const sourceIds = group?.sessionIds ?? project.sessions.map((s) => s.id);
+  const sourceIds = project.sessions.map((s) => s.id);
   const idx = sourceIds.indexOf(sessionId);
   if (idx === -1) return;
   const ids = sourceIds.slice(idx + 1);
@@ -91,42 +74,24 @@ export function removeSessionsFromRightImpl(ctx: StateContext, projectId: string
 export function removeSessionsFromLeftImpl(ctx: StateContext, projectId: string, sessionId: string): void {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
-  const group = findGroupBySession(project, sessionId);
-  const sourceIds = group?.sessionIds ?? project.sessions.map((s) => s.id);
+  const sourceIds = project.sessions.map((s) => s.id);
   const idx = sourceIds.indexOf(sessionId);
   if (idx === -1) return;
   const ids = sourceIds.slice(0, idx);
   for (const id of ids) removeSessionImpl(ctx, projectId, id);
 }
 
-/**
- * Close every session except `sessionId` within the containing group. Other
- * groups are untouched.
- */
 export function removeOtherSessionsImpl(ctx: StateContext, projectId: string, sessionId: string): void {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
-  const group = findGroupBySession(project, sessionId);
-  const sourceIds = group?.sessionIds ?? project.sessions.map((s) => s.id);
-  const ids = sourceIds.filter((id) => id !== sessionId);
+  const ids = project.sessions.map((s) => s.id).filter((id) => id !== sessionId);
   for (const id of ids) removeSessionImpl(ctx, projectId, id);
 }
 
 export function setActiveSessionImpl(ctx: StateContext, projectId: string, sessionId: string): void {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
-
-  // If the session lives in a non-active group, switch active groups first so
-  // the project-level layout/activeSessionId mirror the correct group state.
-  const containingGroup = findGroupBySession(project, sessionId);
-  if (containingGroup && containingGroup.id !== project.activeGroupId) {
-    applyActiveGroupChange(project, containingGroup.id);
-    ctx.emit('active-group-changed', { projectId, groupId: containingGroup.id });
-    ctx.emit('layout-changed');
-  }
-
   project.activeSessionId = sessionId;
-  getActiveGroup(project).activeSessionId = sessionId;
   ctx.pushNav(sessionId);
   ctx.persist();
   ctx.emit('session-changed');

@@ -3,7 +3,6 @@
 // Feature-specific tests are split into siblings:
 //   - state.sessions.test.ts     (session CRUD + cost/context/rename)
 //   - state.layout.test.ts       (swarm/tabs, cycle/goto, reorder, batch removal)
-//   - state.groups.test.ts       (tab groups)
 //   - state.history.test.ts      (archival, bookmarks, resume)
 //   - state.insights.test.ts     (insights snapshots / dismissals)
 //   - state.navigation.test.ts   (back/forward navigation)

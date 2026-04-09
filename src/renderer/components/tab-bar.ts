@@ -13,7 +13,6 @@ import { endShare, onShareChange } from '../sharing/share-manager.js';
 import { openInspector, isInspectorOpen, getInspectedSessionId, closeInspector } from './session-inspector.js';
 import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAvailabilitySnapshot, getProviderCapabilities } from '../provider-availability.js';
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
-import { initGroupBar } from './group-bar.js';
 
 /**
  * Given a pointer event target inside the tab list, returns the session id
@@ -106,9 +105,6 @@ export function initTabBar(): void {
   });
 
   initWorktreeMergeIndicator();
-  initGroupBar();
-  // Group mutations all emit layout-changed + session-changed, which are
-  // already subscribed above — no extra subscription needed here.
 
   // Icons only distinguish providers when multiple are installed
   loadProviderAvailability().then(() => {
@@ -236,13 +232,8 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
     appState.removeSession(project.id, session.id);
   });
 
-  // Scope reorder/close-direction ops to the session's containing group
-  // (matches tab bar rendering order — users see that order).
-  const containingGroup =
-    project.groups.find((g) => g.sessionIds.includes(session.id)) ?? null;
-  const groupSessionIds = containingGroup?.sessionIds ?? project.sessions.map((s) => s.id);
-  const sessionIdx = groupSessionIds.findIndex((id) => id === session.id);
-  const totalSessions = groupSessionIds.length;
+  const sessionIdx = project.sessions.findIndex((s) => s.id === session.id);
+  const totalSessions = project.sessions.length;
 
   const separator = document.createElement('div');
   separator.className = 'tab-context-menu-separator';
@@ -347,49 +338,6 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
   menu.appendChild(moveLeftItem);
   menu.appendChild(moveRightItem);
 
-  // Group moves: "Move to new group" + "Move to group > …".
-  // Only meaningful when the project exists (it always does here) and the
-  // source group has more than one session (moving the only tab out would
-  // leave the source group empty — still allowed as long as it's not the
-  // only group).
-  const groupSeparator = document.createElement('div');
-  groupSeparator.className = 'tab-context-menu-separator';
-  menu.appendChild(groupSeparator);
-
-  // Moving to a new group is valid unless doing so would leave the only
-  // group empty (i.e. project has 1 group with 1 tab).
-  const canCreateNewGroup =
-    !containingGroup ||
-    project.groups.length > 1 ||
-    containingGroup.sessionIds.length > 1;
-  const moveToNewGroupItem = document.createElement('div');
-  moveToNewGroupItem.className = 'tab-context-menu-item' + (canCreateNewGroup ? '' : ' disabled');
-  moveToNewGroupItem.textContent = 'Move to new group';
-  if (canCreateNewGroup) {
-    moveToNewGroupItem.addEventListener('click', (e) => {
-      e.stopPropagation();
-      hideTabContextMenu();
-      appState.moveSessionToNewGroup(project.id, session.id);
-    });
-  }
-  menu.appendChild(moveToNewGroupItem);
-
-  const otherGroups = project.groups.filter((g) => g.id !== containingGroup?.id);
-  if (otherGroups.length > 0) {
-    for (const target of otherGroups) {
-      const item = document.createElement('div');
-      item.className = 'tab-context-menu-item';
-      const name = appState.deriveGroupName(project.id, target.id);
-      item.textContent = `Move to "${name}"`;
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        hideTabContextMenu();
-        appState.moveSessionToGroup(project.id, session.id, target.id);
-      });
-      menu.appendChild(item);
-    }
-  }
-
   if (appState.preferences.debugMode) {
     const sessionSeparator = document.createElement('div');
     sessionSeparator.className = 'tab-context-menu-separator';
@@ -481,17 +429,7 @@ function render(): void {
   const project = appState.activeProject;
   if (!project) return;
 
-  // Iterate only the active group's sessions (resolve session IDs → records).
-  // Falls back to the flat list when groups are absent, which shouldn't happen
-  // after migration but defends against stale test fixtures.
-  const activeGroup = appState.getActiveGroup(project.id);
-  const sessionsInGroup = activeGroup
-    ? activeGroup.sessionIds
-        .map((id) => project.sessions.find((s) => s.id === id))
-        .filter((s): s is SessionRecord => s !== undefined)
-    : project.sessions;
-
-  for (const session of sessionsInGroup) {
+  for (const session of project.sessions) {
     const tab = document.createElement('div');
     const isActive = session.id === project.activeSessionId;
     const unread = !isActive && isUnread(session.id);
@@ -573,26 +511,13 @@ function render(): void {
       const draggedId = e.dataTransfer!.getData('text/plain');
       if (!draggedId || draggedId === session.id) return;
 
-      // Is the dragged tab from a different group? If so, move it into the
-      // active group rather than reorder. Cross-group reorder uses the active
-      // group's current session list to determine target index.
-      const draggedGroup = project.groups.find((g) => g.sessionIds.includes(draggedId));
-      const dropGroup = project.groups.find((g) => g.sessionIds.includes(session.id));
-      const crossGroup = draggedGroup && dropGroup && draggedGroup.id !== dropGroup.id;
-
-      if (crossGroup && dropGroup) {
-        appState.moveSessionToGroup(project.id, draggedId, dropGroup.id);
-        return;
-      }
-
-      // Intra-group reorder: compute target index within the current group.
-      const groupIds = dropGroup?.sessionIds ?? project.sessions.map((s) => s.id);
+      const ids = project.sessions.map((s) => s.id);
       const rect = tab.getBoundingClientRect();
       const midX = rect.left + rect.width / 2;
-      let targetIndex = groupIds.indexOf(session.id);
+      let targetIndex = ids.indexOf(session.id);
       if (e.clientX >= midX) targetIndex++;
       // Removing the dragged item shifts later indices by 1.
-      const fromIndex = groupIds.indexOf(draggedId);
+      const fromIndex = ids.indexOf(draggedId);
       if (fromIndex < targetIndex) targetIndex--;
 
       appState.reorderSession(project.id, draggedId, targetIndex);
