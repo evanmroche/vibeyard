@@ -167,6 +167,114 @@ describe('removeSession', () => {
   });
 });
 
+describe('Stop/StopFailure debouncing', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('delays working → completed by 1500ms when hookName is Stop', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'completed', 'Stop');
+    expect(getStatus('s1')).toBe('working');
+
+    vi.advanceTimersByTime(1499);
+    expect(getStatus('s1')).toBe('working');
+
+    vi.advanceTimersByTime(1);
+    expect(getStatus('s1')).toBe('completed');
+  });
+
+  it('delays working → waiting by 1500ms when hookName is StopFailure', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'waiting', 'StopFailure');
+    expect(getStatus('s1')).toBe('working');
+
+    vi.advanceTimersByTime(1500);
+    expect(getStatus('s1')).toBe('waiting');
+  });
+
+  it('cancels pending Stop when a working hook arrives within the window', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'completed', 'Stop');
+
+    vi.advanceTimersByTime(500);
+    setHookStatus('s1', 'working', 'PostToolUse');
+    expect(getStatus('s1')).toBe('working');
+
+    vi.advanceTimersByTime(2000);
+    expect(getStatus('s1')).toBe('working');
+  });
+
+  it('resets the timer when a second StopFailure arrives', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'waiting', 'StopFailure');
+
+    vi.advanceTimersByTime(1000);
+    setHookStatus('s1', 'waiting', 'StopFailure');
+
+    vi.advanceTimersByTime(1000);
+    expect(getStatus('s1')).toBe('working');
+
+    vi.advanceTimersByTime(500);
+    expect(getStatus('s1')).toBe('waiting');
+  });
+
+  it('notifyInterrupt cancels a pending Stop and sets waiting immediately', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'completed', 'Stop');
+
+    notifyInterrupt('s1');
+    expect(getStatus('s1')).toBe('waiting');
+
+    vi.advanceTimersByTime(2000);
+    expect(getStatus('s1')).toBe('waiting');
+  });
+
+  it('removeSession cancels a pending Stop without crashing', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'completed', 'Stop');
+
+    removeSession('s1');
+    vi.advanceTimersByTime(2000);
+    expect(getStatus('s1')).toBe('idle');
+  });
+
+  it('setIdle cancels a pending Stop', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'completed', 'Stop');
+
+    setIdle('s1');
+    expect(getStatus('s1')).toBe('idle');
+
+    vi.advanceTimersByTime(2000);
+    expect(getStatus('s1')).toBe('idle');
+  });
+
+  it('input status applies immediately even with PermissionRequest hookName', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'input', 'PermissionRequest');
+    expect(getStatus('s1')).toBe('input');
+  });
+
+  it('waiting with empty hookName applies immediately (legacy path)', () => {
+    initSession('s1');
+    setHookStatus('s1', 'working');
+    setHookStatus('s1', 'waiting');
+    expect(getStatus('s1')).toBe('waiting');
+  });
+});
+
 describe('onChange unsubscribe', () => {
   it('stops receiving callbacks after unsubscribe', () => {
     initSession('s1');
