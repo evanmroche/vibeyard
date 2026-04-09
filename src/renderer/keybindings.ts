@@ -98,4 +98,35 @@ export function initKeybindings(): void {
   document.addEventListener('keydown', (e) => {
     shortcutManager.matchEvent(e);
   });
+
+  // Keyboard shortcuts don't reach `document` when a `<webview>` guest (the
+  // browser tab) has focus — the guest frame consumes them. Instead, the main
+  // process attaches `before-input-event` to each webview guest's webContents
+  // and forwards intercepted keys back here, where we replay them through
+  // shortcutManager. We tell main which accelerators to intercept, and re-sync
+  // whenever the list actually changes. `preferences-changed` fires on every
+  // preference write (theme, sidebar, etc.), so we dedupe to avoid redundant
+  // IPC traffic.
+  let lastSyncedAccelsJson = '';
+  const syncWebviewShortcuts = (): void => {
+    const accels = shortcutManager.getAllNormalizedAccelerators();
+    const json = JSON.stringify(accels);
+    if (json === lastSyncedAccelsJson) return;
+    lastSyncedAccelsJson = json;
+    window.vibeyard.webview.setIntercepts(accels);
+  };
+  syncWebviewShortcuts();
+  appState.on('preferences-changed', syncWebviewShortcuts);
+
+  window.vibeyard.webview.onKeyForward((input) => {
+    shortcutManager.matchEvent({
+      key: input.key,
+      ctrlKey: input.control,
+      metaKey: input.meta,
+      shiftKey: input.shift,
+      altKey: input.alt,
+      // No-op: the real event was already preventDefault'd in the main process.
+      preventDefault: () => {},
+    });
+  });
 }

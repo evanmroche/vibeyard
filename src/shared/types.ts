@@ -249,6 +249,22 @@ export interface Preferences {
   };
 }
 
+// --- Webview Shortcut Forwarding ---
+
+/**
+ * A keydown forwarded from a `<webview>` guest's main-process before-input-event
+ * listener back to the host renderer, where it's replayed through the shortcut
+ * manager. Mirrors the relevant fields of Electron's `Input` object.
+ */
+export interface ForwardedInput {
+  key: string;
+  code: string;
+  shift: boolean;
+  control: boolean;
+  alt: boolean;
+  meta: boolean;
+}
+
 // --- Claude 5-Hour Usage Window ---
 
 export interface ClaudeUsageBlock {

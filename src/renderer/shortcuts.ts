@@ -8,6 +8,22 @@ export interface ShortcutDef {
   handler: (() => void) | null;
 }
 
+/**
+ * Narrow structural shape that `matchEvent` reads from a keyboard event.
+ * Satisfied by both a real `KeyboardEvent` and the synthetic object we build
+ * from a `ForwardedInput` in the webview shortcut forwarding path. Kept
+ * minimal so the forwarded path doesn't need to lie with an `as KeyboardEvent`
+ * cast.
+ */
+export interface ShortcutEventLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  preventDefault(): void;
+}
+
 interface ShortcutDefault {
   id: string;
   label: string;
@@ -96,8 +112,29 @@ function parseAccelerator(accelerator: string): { ctrl: boolean; meta: boolean; 
   return { ctrl, meta, shift, alt, key };
 }
 
-/** Check if a KeyboardEvent matches an accelerator string */
-function matchesAccelerator(e: KeyboardEvent, accelerator: string): boolean {
+/**
+ * Normalize an accelerator string like 'CmdOrCtrl+Shift+P' into the format
+ * used by main-process webview shortcut forwarding: modifiers in fixed order
+ * `ctrl+meta+shift+alt`, followed by the lowercased key. On mac, `CmdOrCtrl`
+ * maps to `meta`; elsewhere to `ctrl`.
+ *
+ * Must stay in sync with `inputToAccelerator` in
+ * `src/main/webview-shortcut-forward.ts` — any change to one needs to be
+ * mirrored in the other, or intercepted shortcuts will silently stop matching.
+ */
+export function normalizeAccelerator(accelerator: string): string {
+  const parsed = parseAccelerator(accelerator);
+  const parts: string[] = [];
+  if (parsed.ctrl) parts.push('ctrl');
+  if (parsed.meta) parts.push('meta');
+  if (parsed.shift) parts.push('shift');
+  if (parsed.alt) parts.push('alt');
+  parts.push(parsed.key.toLowerCase());
+  return parts.join('+');
+}
+
+/** Check if a keyboard event matches an accelerator string */
+function matchesAccelerator(e: ShortcutEventLike, accelerator: string): boolean {
   const parsed = parseAccelerator(accelerator);
 
   const eventCtrl = e.ctrlKey;
@@ -179,6 +216,17 @@ export class ShortcutManager {
     return overrides[id] ?? shortcut.defaultKeys;
   }
 
+  /**
+   * All currently-resolved accelerators (including user overrides), normalized
+   * for the main-process webview intercept set.
+   */
+  getAllNormalizedAccelerators(): string[] {
+    const overrides = appState.preferences.keybindings ?? {};
+    return this.shortcuts.map((s) =>
+      normalizeAccelerator(overrides[s.id] ?? s.defaultKeys),
+    );
+  }
+
   /** Get all shortcuts with resolved keys, grouped by category */
   getAll(): Map<string, Array<ShortcutDef & { resolvedKeys: string }>> {
     const overrides = appState.preferences.keybindings ?? {};
@@ -217,7 +265,7 @@ export class ShortcutManager {
   }
 
   /** Match a keyboard event to a shortcut and execute its handler */
-  matchEvent(e: KeyboardEvent): boolean {
+  matchEvent(e: ShortcutEventLike): boolean {
     const overrides = appState.preferences.keybindings ?? {};
 
     for (const shortcut of this.shortcuts) {

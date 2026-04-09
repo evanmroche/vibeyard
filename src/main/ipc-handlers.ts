@@ -269,6 +269,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('app:getBrowserPreloadPath', () =>
     path.join(__dirname, '..', '..', 'preload', 'preload', 'browser-tab-preload.js')
   );
+
+  ipcMain.on('webview:setIntercepts', (_event, accels: string[]) => {
+    setInterceptedAccelerators(accels);
+  });
   ipcMain.handle('app:openExternal', (_event, url: string) => {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {

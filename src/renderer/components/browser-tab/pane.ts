@@ -1,5 +1,4 @@
 import { appState } from '../../state.js';
-import { shortcutManager } from '../../shortcuts.js';
 import {
   VIEWPORT_PRESETS,
   type BrowserTabInstance,

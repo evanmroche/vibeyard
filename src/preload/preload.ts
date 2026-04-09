@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 
@@ -127,6 +127,12 @@ export interface VibeyardApi {
     onToggleInspector(callback: () => void): () => void;
     onCloseSession(callback: () => void): () => void;
     rebuild(debugMode: boolean): Promise<void>;
+  };
+  webview: {
+    /** Tell main which accelerators to intercept in webview before-input-event. */
+    setIntercepts(accels: string[]): void;
+    /** Called when a webview guest key matched an intercepted accelerator. */
+    onKeyForward(callback: (input: ForwardedInput) => void): () => void;
   };
 }
 
@@ -284,6 +290,10 @@ const api: VibeyardApi = {
     onToggleInspector: (cb) => onChannel('menu:toggle-inspector', cb),
     onCloseSession: (cb) => onChannel('menu:close-session', cb),
     rebuild: (debugMode) => ipcRenderer.invoke('menu:rebuild', debugMode),
+  },
+  webview: {
+    setIntercepts: (accels) => { ipcRenderer.send('webview:setIntercepts', accels); },
+    onKeyForward: (cb) => onChannel('webview:keyForward', (input) => cb(input as ForwardedInput)),
   },
 };
 

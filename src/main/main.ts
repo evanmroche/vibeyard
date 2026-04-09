@@ -10,6 +10,7 @@ import { checkPythonAvailable } from './prerequisites';
 import { initAutoUpdater } from './auto-updater';
 import { stopGitWatcher } from './git-watcher';
 import { closeSessionWorktree } from './worktree-manager';
+import { getInterceptedAccelerators, inputMatchesAccelerator } from './webview-shortcut-forward';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -58,6 +59,30 @@ function createWindow(): void {
     mainWindow = null;
   });
 }
+
+// Forward renderer-registered shortcuts from any `<webview>` guest (the
+// browser tab) back to the host renderer. Without this, keys like Cmd+J
+// get swallowed by the guest frame and the host's document-level keydown
+// listener never fires. See webview-shortcut-forward.ts.
+app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() !== 'webview') return;
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (!inputMatchesAccelerator(input, getInterceptedAccelerators())) return;
+    event.preventDefault();
+    const host = contents.hostWebContents;
+    if (host && !host.isDestroyed()) {
+      host.send('webview:keyForward', {
+        key: input.key,
+        code: input.code,
+        shift: input.shift,
+        control: input.control,
+        alt: input.alt,
+        meta: input.meta,
+      });
+    }
+  });
+});
 
 app.whenReady().then(async () => {
   initProviders();
