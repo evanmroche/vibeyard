@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { getGitFiles } from './git-status';
+import { readDirSafe, fileExists } from './fs-utils';
 
 export type { WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 
@@ -101,6 +102,30 @@ function ensureExcludeEntry(projectPath: string, entry: string): void {
 }
 
 /**
+ * Best-effort copy of `.env*` files from the project root into the worktree.
+ * Only copies top-level files named exactly `.env` or starting with `.env.`
+ * (e.g. `.env.local`, `.env.development`). Uses COPYFILE_EXCL to atomically
+ * skip files that already exist at the destination. Never throws.
+ */
+function copyEnvFiles(projectPath: string, worktreePath: string): void {
+  for (const name of readDirSafe(projectPath)) {
+    if (name !== '.env' && !name.startsWith('.env.')) continue;
+    if (!fileExists(path.join(projectPath, name))) continue;
+
+    try {
+      fs.copyFileSync(
+        path.join(projectPath, name),
+        path.join(worktreePath, name),
+        fs.constants.COPYFILE_EXCL,
+      );
+    } catch (err: any) {
+      if (err?.code === 'EEXIST') continue;
+      console.warn(`[worktree] failed to copy ${name} into worktree:`, err);
+    }
+  }
+}
+
+/**
  * Create a per-session worktree under `<projectPath>/.vibeyard-worktrees/<sessionId>`
  * on a new `vibeyard/<slug>` branch based off the project's current HEAD.
  * Returns null if the project isn't a git repo, HEAD is detached, or the
@@ -111,33 +136,29 @@ export async function createSessionWorktree(
   sessionId: string,
   sessionName: string,
 ): Promise<WorktreeCreateResult | null> {
-  // 1. Verify this is a git work tree
-  try {
-    await runGit(projectPath, ['rev-parse', '--is-inside-work-tree']);
-  } catch {
-    return null;
-  }
-
-  // 2. Determine base branch (fails on detached HEAD)
+  // 1. Verify git repo and determine base branch (fails on detached HEAD)
   let baseBranch: string;
   try {
-    const { stdout } = await runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']);
-    baseBranch = stdout.trim();
+    const [, symRefResult] = await Promise.all([
+      runGit(projectPath, ['rev-parse', '--is-inside-work-tree']),
+      runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']),
+    ]);
+    baseBranch = symRefResult.stdout.trim();
     if (!baseBranch) return null;
   } catch {
     return null;
   }
 
-  // 3. Build branch name and worktree path
+  // 2. Build branch name and worktree path
   const slug = slugify(sessionName);
   const idShort = sessionId.slice(0, 8);
   const branchName = slug ? `vibeyard/${idShort}-${slug}` : `vibeyard/${idShort}`;
   const worktreePath = path.join(projectPath, '.vibeyard-worktrees', sessionId);
 
-  // 4. Idempotently add the container to .git/info/exclude
+  // 3. Idempotently add the container to .git/info/exclude
   ensureExcludeEntry(projectPath, '.vibeyard-worktrees/');
 
-  // 5. Create the worktree with a new branch from HEAD
+  // 4. Create the worktree with a new branch from HEAD
   try {
     await runGit(projectPath, ['worktree', 'add', '-b', branchName, worktreePath]);
   } catch (err) {
@@ -147,6 +168,9 @@ export async function createSessionWorktree(
     await tryGit(projectPath, ['branch', '-D', branchName]);
     return null;
   }
+
+  // 6. Best-effort: copy .env* files so the worktree has environment variables
+  copyEnvFiles(projectPath, worktreePath);
 
   return { worktreePath, branchName, baseBranch };
 }
