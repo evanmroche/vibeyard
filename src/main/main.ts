@@ -126,9 +126,10 @@ app.whenReady().then(async () => {
     });
   }
 
-  // Install hooks and status scripts for available providers (after window creation so dialogs can attach)
-  for (const provider of getAllProviders()) {
-    if (provider.validatePrerequisites().ok) {
+  // Install hooks/status scripts and pre-warm binary caches for available providers
+  for (const { provider, prereq } of providerResults) {
+    if (prereq.ok) {
+      provider.resolveBinaryPath();
       await provider.installHooks(mainWindow);
       provider.installStatusScripts();
     }
