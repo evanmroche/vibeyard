@@ -169,6 +169,9 @@ class AppState {
     }
 
     this.emit('state-loaded');
+    // Notify preference-dependent components so they re-apply with the real
+    // loaded values instead of the defaults they rendered during init.
+    this.emit('preferences-changed');
   }
 
   /** @internal */
