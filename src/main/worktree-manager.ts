@@ -111,33 +111,29 @@ export async function createSessionWorktree(
   sessionId: string,
   sessionName: string,
 ): Promise<WorktreeCreateResult | null> {
-  // 1. Verify this is a git work tree
-  try {
-    await runGit(projectPath, ['rev-parse', '--is-inside-work-tree']);
-  } catch {
-    return null;
-  }
-
-  // 2. Determine base branch (fails on detached HEAD)
+  // 1. Verify git repo and determine base branch (fails on detached HEAD)
   let baseBranch: string;
   try {
-    const { stdout } = await runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']);
-    baseBranch = stdout.trim();
+    const [, symRefResult] = await Promise.all([
+      runGit(projectPath, ['rev-parse', '--is-inside-work-tree']),
+      runGit(projectPath, ['symbolic-ref', '--short', 'HEAD']),
+    ]);
+    baseBranch = symRefResult.stdout.trim();
     if (!baseBranch) return null;
   } catch {
     return null;
   }
 
-  // 3. Build branch name and worktree path
+  // 2. Build branch name and worktree path
   const slug = slugify(sessionName);
   const idShort = sessionId.slice(0, 8);
   const branchName = slug ? `vibeyard/${idShort}-${slug}` : `vibeyard/${idShort}`;
   const worktreePath = path.join(projectPath, '.vibeyard-worktrees', sessionId);
 
-  // 4. Idempotently add the container to .git/info/exclude
+  // 3. Idempotently add the container to .git/info/exclude
   ensureExcludeEntry(projectPath, '.vibeyard-worktrees/');
 
-  // 5. Create the worktree with a new branch from HEAD
+  // 4. Create the worktree with a new branch from HEAD
   try {
     await runGit(projectPath, ['worktree', 'add', '-b', branchName, worktreePath]);
   } catch (err) {
