@@ -11,6 +11,9 @@ vi.mock('fs', () => ({
   readFileSync: vi.fn(),
   writeFileSync: vi.fn(),
   mkdirSync: vi.fn(),
+  readdirSync: vi.fn(),
+  copyFileSync: vi.fn(),
+  constants: { COPYFILE_EXCL: 1 },
 }));
 
 import { execFile } from 'child_process';
@@ -64,6 +67,8 @@ beforeEach(() => {
   mockFs.readFileSync.mockReturnValue('');
   mockFs.writeFileSync.mockReturnValue(undefined);
   mockFs.mkdirSync.mockReturnValue(undefined);
+  mockFs.readdirSync.mockReturnValue([] as any);
+  mockFs.copyFileSync.mockReturnValue(undefined);
 });
 
 describe('createSessionWorktree', () => {
@@ -154,6 +159,130 @@ describe('createSessionWorktree', () => {
 
     const result = await createSessionWorktree('/repo', 'id12345-aaaa', 'name');
     expect(result).toBeNull();
+  });
+
+  it('copies .env and .env.* files into the worktree after creation', async () => {
+    queueResponse(null, '');           // rev-parse
+    queueResponse(null, 'main\n');     // symbolic-ref
+    queueResponse(null, '');           // worktree add
+
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      if (s.endsWith('/exclude')) return false;
+      return false; // dest files don't exist yet
+    });
+
+    mockFs.readdirSync.mockReturnValue([
+      '.env', '.env.local', '.env.development', 'package.json', 'src',
+    ] as any);
+    mockFs.statSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.includes('.env')) return { isDirectory: () => false, isFile: () => true } as unknown as fs.Stats;
+      return { isDirectory: () => true, isFile: () => false } as unknown as fs.Stats;
+    });
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    const wt = '/repo/.vibeyard-worktrees/abcdef1234';
+    expect(mockFs.copyFileSync).toHaveBeenCalledTimes(3);
+    expect(mockFs.copyFileSync).toHaveBeenCalledWith('/repo/.env', `${wt}/.env`, 1);
+    expect(mockFs.copyFileSync).toHaveBeenCalledWith('/repo/.env.local', `${wt}/.env.local`, 1);
+    expect(mockFs.copyFileSync).toHaveBeenCalledWith('/repo/.env.development', `${wt}/.env.development`, 1);
+  });
+
+  it('skips non-file entries like directories named .env-something', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      return false;
+    });
+    mockFs.readdirSync.mockReturnValue(['.env', '.env.backups'] as any);
+    mockFs.statSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      // .env is a file, .env.backups is a directory
+      if (s.endsWith('.env')) return { isDirectory: () => false, isFile: () => true } as unknown as fs.Stats;
+      return { isDirectory: () => true, isFile: () => false } as unknown as fs.Stats;
+    });
+
+    await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(mockFs.copyFileSync).toHaveBeenCalledTimes(1);
+    expect(mockFs.copyFileSync).toHaveBeenCalledWith(
+      '/repo/.env',
+      '/repo/.vibeyard-worktrees/abcdef1234/.env',
+      1,
+    );
+  });
+
+  it('skips .env files that already exist in the worktree via COPYFILE_EXCL', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      return false;
+    });
+    mockFs.readdirSync.mockReturnValue(['.env', '.env.local'] as any);
+    mockFs.statSync.mockImplementation(() => ({ isDirectory: () => false, isFile: () => true }) as unknown as fs.Stats);
+    // First file already exists — COPYFILE_EXCL throws EEXIST
+    const eexist = Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+    mockFs.copyFileSync
+      .mockImplementationOnce(() => { throw eexist; })
+      .mockImplementationOnce(() => undefined);
+
+    await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    // Both attempted, but first was skipped via EEXIST
+    expect(mockFs.copyFileSync).toHaveBeenCalledTimes(2);
+    expect(mockFs.copyFileSync).toHaveBeenCalledWith(
+      '/repo/.env.local',
+      '/repo/.vibeyard-worktrees/abcdef1234/.env.local',
+      1,
+    );
+  });
+
+  it('continues when an individual .env copy fails', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      return false;
+    });
+    mockFs.readdirSync.mockReturnValue(['.env', '.env.local'] as any);
+    mockFs.statSync.mockImplementation(() => ({ isDirectory: () => false, isFile: () => true }) as unknown as fs.Stats);
+    mockFs.copyFileSync
+      .mockImplementationOnce(() => { throw new Error('EACCES'); })
+      .mockImplementationOnce(() => undefined);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.copyFileSync).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles unreadable project directory gracefully during env copy', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    mockFs.existsSync.mockImplementation((p: fs.PathLike) => {
+      const s = String(p);
+      if (s.endsWith('/.git')) return true;
+      if (s.endsWith('/info')) return true;
+      return false;
+    });
+    mockFs.readdirSync.mockImplementation(() => { throw new Error('EACCES'); });
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.copyFileSync).not.toHaveBeenCalled();
   });
 });
 
