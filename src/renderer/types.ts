@@ -1,5 +1,5 @@
-export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus, WorktreeCreateResult, WorktreeCloseResult, WorktreeCloseStatus, ClaudeUsageSnapshot, ClaudeUsageBlock, SidebarFooterMode } from '../shared/types.js';
-import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot } from '../shared/types.js';
+export type { McpServer, Agent, Skill, Command, ProviderConfig, ClaudeConfig, GitWorktree, GitFileEntry, CostData, McpResult, ProviderId, CliProviderMeta, CliProviderCapabilities, StatsCache, ReadinessResult, ReadinessCategory, ReadinessCheck, ReadinessCheckStatus, WorktreeCreateResult, WorktreeCloseResult, WorktreeCloseStatus, WorktreeRebaseResult, WorktreeRebaseStatus, ClaudeUsageSnapshot, ClaudeUsageBlock, SidebarFooterMode } from '../shared/types.js';
+import type { CostData, ProviderConfig, GitWorktree, McpResult, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, ClaudeUsageSnapshot } from '../shared/types.js';
 
 export interface VibeyardApi {
   pty: {
@@ -57,6 +57,7 @@ export interface VibeyardApi {
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: ProviderId, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
+    rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
   };

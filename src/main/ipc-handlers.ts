@@ -10,7 +10,7 @@ import { loadState, saveState, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
-import { createSessionWorktree, closeSessionWorktree, getConflictFiles } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree } from './worktree-manager';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
 import { watchFile as watchFileForChanges, unwatchFile as unwatchFileForChanges, setFileWatcherWindow } from './file-watcher';
 import { registerMcpHandlers } from './mcp-ipc-handlers';
@@ -336,6 +336,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
     closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
+  );
+
+  ipcMain.handle('worktree:rebaseSibling', (_event, worktreePath: string, branchName: string, baseBranch: string) =>
+    rebaseSiblingWorktree(worktreePath, branchName, baseBranch)
   );
 
   ipcMain.handle('worktree:getConflictFiles', (_event, projectPath: string, worktreePath: string) => {

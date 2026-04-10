@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 
@@ -70,6 +70,7 @@ export interface VibeyardApi {
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
+    rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
   };
@@ -233,6 +234,8 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:create', projectPath, sessionId, sessionName),
     close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean) =>
       ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning),
+    rebaseSibling: (worktreePath: string, branchName: string, baseBranch: string) =>
+      ipcRenderer.invoke('worktree:rebaseSibling', worktreePath, branchName, baseBranch),
     reveal: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
     getConflictFiles: (projectPath: string, worktreePath: string) =>

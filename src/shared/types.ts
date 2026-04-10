@@ -67,6 +67,13 @@ export interface WorktreeCloseResult {
   worktreePath?: string;
 }
 
+export type WorktreeRebaseStatus = 'rebased' | 'skipped' | 'failed';
+
+export interface WorktreeRebaseResult {
+  status: WorktreeRebaseStatus;
+  reason: string;
+}
+
 /**
  * Persisted record of a worktree whose auto-merge couldn't be auto-resolved
  * after a tab close. Surfaced in the topbar merge indicator until the user

@@ -15,7 +15,7 @@ vi.mock('fs', () => ({
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
-import { createSessionWorktree, closeSessionWorktree } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, rebaseSiblingWorktree } from './worktree-manager';
 
 const mockExecFile = vi.mocked(execFile);
 const mockFs = vi.mocked(fs);
@@ -405,5 +405,100 @@ describe('closeSessionWorktree', () => {
     expect(result.status).toBe('preserved');
     expect(result.reason).toContain('merge --abort failed');
     expect(result.reason).toContain('inconsistent merge state');
+  });
+});
+
+describe('rebaseSiblingWorktree', () => {
+  const wt = '/repo/.vibeyard-worktrees/sibling';
+
+  it('skips when worktree directory does not exist', async () => {
+    mockFs.existsSync.mockReturnValue(false);
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('not found');
+  });
+
+  it('skips when worktree has uncommitted changes', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M file.ts\n'); // status --porcelain (dirty)
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('uncommitted changes');
+  });
+
+  it('skips when git status fails', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(fail('git error'), '');
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('could not read worktree status');
+  });
+
+  it('skips when already up-to-date (merge-base equals base tip)', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');              // status (clean)
+    queueResponse(null, 'abc123\n');      // merge-base
+    queueResponse(null, 'abc123\n');      // rev-parse baseBranch (same)
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('already up-to-date');
+  });
+
+  it('skips when merge-base check fails', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                 // status (clean)
+    queueResponse(fail('unknown ref'), '');  // merge-base fails
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toContain('could not determine merge-base');
+  });
+
+  it('rebases successfully when behind base branch', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');              // status (clean)
+    queueResponse(null, 'aaa111\n');      // merge-base
+    queueResponse(null, 'bbb222\n');      // rev-parse baseBranch (different)
+    queueResponse(null, '');              // rebase baseBranch (success)
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('rebased');
+
+    const rebaseCall = calls.find(c => c.args[0] === 'rebase');
+    expect(rebaseCall).toBeDefined();
+    expect(rebaseCall!.args).toEqual(['rebase', 'main']);
+    expect(rebaseCall!.cwd).toBe(wt);
+  });
+
+  it('aborts and reports failure on rebase conflicts', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                    // status (clean)
+    queueResponse(null, 'aaa111\n');            // merge-base
+    queueResponse(null, 'bbb222\n');            // rev-parse baseBranch
+    queueResponse(fail('CONFLICT'), '');        // rebase fails
+    queueResponse(null, '');                    // rebase --abort
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('failed');
+    expect(result.reason).toContain('rebase conflicts');
+
+    const abortCall = calls.find(c => c.args[0] === 'rebase' && c.args[1] === '--abort');
+    expect(abortCall).toBeDefined();
+  });
+
+  it('still reports failure even if rebase --abort itself fails', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                          // status (clean)
+    queueResponse(null, 'aaa111\n');                  // merge-base
+    queueResponse(null, 'bbb222\n');                  // rev-parse baseBranch
+    queueResponse(fail('CONFLICT'), '');              // rebase fails
+    queueResponse(fail('abort failed too'), '');      // rebase --abort also fails
+
+    const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
+    expect(result.status).toBe('failed');
+    expect(result.reason).toContain('rebase conflicts');
   });
 });

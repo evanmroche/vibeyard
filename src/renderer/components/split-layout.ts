@@ -270,6 +270,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
       completeMergeTracker(sessionId);
       if (result.status === 'merged' && result.reason !== 'no changes') {
         console.info(`[worktree] ${result.reason}`);
+        rebaseSiblings(payload.projectId, sessionId, payload.worktreeBaseBranch);
       }
     } catch (err) {
       completeMergeTracker(sessionId);
@@ -295,6 +296,50 @@ async function onSessionRemoved(data: unknown): Promise<void> {
           }
         }
       }
+    }
+  }
+}
+
+/**
+ * After a session merges into the base branch, rebase all sibling sessions
+ * in the same project that share the same base branch. Fire-and-forget —
+ * does not block tab close. Sequential to avoid concurrent git operations.
+ */
+async function rebaseSiblings(
+  projectId: string,
+  closedSessionId: string,
+  baseBranch: string,
+): Promise<void> {
+  const project = appState.projects.find(p => p.id === projectId);
+  if (!project) return;
+
+  const siblings = project.sessions.filter(s =>
+    s.id !== closedSessionId
+    && s.worktreePath
+    && s.worktreeBranch
+    && s.worktreeBaseBranch === baseBranch
+  );
+  if (siblings.length === 0) return;
+
+  for (const sibling of siblings) {
+    const { worktreePath, worktreeBranch } = sibling;
+    if (!worktreePath || !worktreeBranch) continue; // narrowing for TS
+    // Skip sessions with running agents — rebasing under a working agent is unsafe
+    if (getSessionStatus(sibling.id) === 'working') {
+      console.info(`[worktree] skipping rebase for "${sibling.name}": agent is running`);
+      continue;
+    }
+    try {
+      const result = await window.vibeyard.worktree.rebaseSibling(
+        worktreePath, worktreeBranch, baseBranch,
+      );
+      if (result.status === 'rebased') {
+        console.info(`[worktree] rebased "${sibling.name}"`);
+      } else if (result.status === 'failed') {
+        console.warn(`[worktree] rebase failed for "${sibling.name}": ${result.reason}`);
+      }
+    } catch (err) {
+      console.warn(`[worktree] rebase error for "${sibling.name}":`, err);
     }
   }
 }

@@ -1,11 +1,11 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { getGitFiles } from './git-status';
 
-export type { WorktreeCreateResult, WorktreeCloseResult } from '../shared/types';
+export type { WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 
 interface GitRun {
   stdout: string;
@@ -380,6 +380,50 @@ export async function closeSessionWorktree(
       ? `${baseReason} — conflicts auto-resolved favoring session work (-X ours)`
       : baseReason,
   };
+}
+
+/**
+ * Rebase a sibling session's worktree onto the updated base branch after
+ * another session has merged into it. Safety-first: skips if the worktree
+ * has uncommitted changes, is already up-to-date, or if the rebase hits
+ * conflicts (in which case `git rebase --abort` restores the prior state).
+ */
+export async function rebaseSiblingWorktree(
+  worktreePath: string,
+  branchName: string,
+  baseBranch: string,
+): Promise<WorktreeRebaseResult> {
+  if (!fs.existsSync(worktreePath)) {
+    return { status: 'skipped', reason: 'worktree not found' };
+  }
+
+  try {
+    const { stdout } = await runGit(worktreePath, ['status', '--porcelain']);
+    if (stdout.trim().length > 0) {
+      return { status: 'skipped', reason: 'uncommitted changes' };
+    }
+  } catch {
+    return { status: 'skipped', reason: 'could not read worktree status' };
+  }
+
+  // Already up-to-date when merge-base matches the base branch tip
+  try {
+    const mbResult = await runGit(worktreePath, ['merge-base', branchName, baseBranch]);
+    const btResult = await runGit(worktreePath, ['rev-parse', baseBranch]);
+    if (mbResult.stdout.trim() === btResult.stdout.trim()) {
+      return { status: 'skipped', reason: 'already up-to-date' };
+    }
+  } catch {
+    return { status: 'skipped', reason: 'could not determine merge-base' };
+  }
+
+  try {
+    await runGit(worktreePath, ['rebase', baseBranch], 30000);
+    return { status: 'rebased', reason: 'rebased onto updated base' };
+  } catch {
+    await tryGit(worktreePath, ['rebase', '--abort']);
+    return { status: 'failed', reason: 'rebase conflicts — aborted' };
+  }
 }
 
 /**
