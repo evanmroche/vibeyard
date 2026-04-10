@@ -8,6 +8,7 @@ import {
 } from '../worktree-merge-tracker.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
+import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 /**
  * Topbar indicator that surfaces in-flight worktree merges and preserved
@@ -276,7 +277,7 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
   dismissBtn.setAttribute('aria-label', 'Dismiss preserved worktree');
   dismissBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    appState.removePreservedWorktree(entry.sessionId);
+    dismissPreservedWorktree(entry);
   });
   actions.appendChild(dismissBtn);
 

@@ -2,6 +2,7 @@ import { appState } from '../state.js';
 import type { PreservedWorktreeRecord } from '../../shared/types.js';
 import { escapeHtml } from './dom-search-backend.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
+import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 /**
  * Read-only details viewer for a preserved worktree (merge conflict).
@@ -158,7 +159,7 @@ export function openConflictDetailsModal(entry: PreservedWorktreeRecord): void {
 
   const handleDismiss = () => {
     const current = getCurrent();
-    if (current) appState.removePreservedWorktree(current.sessionId);
+    if (current) dismissPreservedWorktree(current);
     closeConflictDetailsModal();
   };
 

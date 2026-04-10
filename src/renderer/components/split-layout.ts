@@ -1,5 +1,5 @@
 import { appState, ProjectRecord } from '../state.js';
-import { decidePreservedCloseAction } from '../../shared/worktree-preserved.js';
+import { decidePreservedCloseAction, type PreservedCloseAction } from '../../shared/worktree-preserved.js';
 import {
   startMerge as startMergeTracker,
   completeMerge as completeMergeTracker,
@@ -184,6 +184,21 @@ async function onSessionAdded(data: unknown): Promise<void> {
   }
 }
 
+/** Dispatch a PreservedCloseAction to appState so events fire correctly. */
+function applyPreservedAction(action: PreservedCloseAction): void {
+  switch (action.kind) {
+    case 'add':
+      appState.addPreservedWorktree(action.record);
+      break;
+    case 'update':
+      appState.updatePreservedWorktree(action.sessionId, action.patch);
+      break;
+    case 'remove':
+      appState.removePreservedWorktree(action.sessionId);
+      break;
+  }
+}
+
 async function onSessionRemoved(data: unknown): Promise<void> {
   const payload = data as {
     projectId: string;
@@ -252,21 +267,11 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         worktreeBaseBranch: payload.worktreeBaseBranch,
         worktreePath: payload.worktreePath,
       });
-      switch (action.kind) {
-        case 'add':
-          // Add BEFORE clearing the in-flight tracker: both fire
-          // renderIndicator, this ordering means the first render goes
-          // straight to 'preserved' and the second hits the mode-change
-          // guard (one DOM rebuild instead of two).
-          appState.addPreservedWorktree(action.record);
-          break;
-        case 'update':
-          appState.updatePreservedWorktree(action.sessionId, action.patch);
-          break;
-        case 'remove':
-          appState.removePreservedWorktree(action.sessionId);
-          break;
-      }
+      // Apply BEFORE clearing the in-flight tracker: both fire
+      // renderIndicator, this ordering means the first render goes
+      // straight to 'preserved' and the second hits the mode-change
+      // guard (one DOM rebuild instead of two).
+      applyPreservedAction(action);
       completeMergeTracker(sessionId);
       if (result.status === 'merged' && result.reason !== 'no changes') {
         console.info(`[worktree] ${result.reason}`);
@@ -279,7 +284,8 @@ async function onSessionRemoved(data: unknown): Promise<void> {
   }
 
   // Clean up worktrees from evicted recently-closed tab snapshots.
-  // These are background cleanup — no merge tracker UI.
+  // These are background cleanup — no merge tracker UI. Also update any
+  // preserved records tied to evicted Fix sessions so they don't linger.
   if (payload.evictedClosedTabs) {
     const evictProjectPath = appState.projects.find(p => p.id === payload.projectId)?.path ?? payload.projectPath;
     if (evictProjectPath) {
@@ -287,10 +293,23 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         const s = entry.session;
         if (s.worktreePath && s.worktreeBranch && s.worktreeBaseBranch) {
           try {
-            await window.vibeyard.worktree.close(
+            const result = await window.vibeyard.worktree.close(
               evictProjectPath, s.worktreePath, s.worktreeBranch,
               s.worktreeBaseBranch, s.name, s.providerId ?? 'claude', false,
             );
+            const evictParent = appState.findPreservedByFixSessionId(s.id);
+            const action = decidePreservedCloseAction({
+              parent: evictParent,
+              result,
+              autoClearOnMerged: appState.preferences.autoClearResolvedConflicts !== false,
+              closingSessionId: s.id,
+              closingSessionName: s.name,
+              closingProjectId: payload.projectId,
+              worktreeBranch: s.worktreeBranch,
+              worktreeBaseBranch: s.worktreeBaseBranch,
+              worktreePath: s.worktreePath,
+            });
+            applyPreservedAction(action);
           } catch (err) {
             console.warn('[worktree] evicted closed-tab cleanup failed:', err);
           }

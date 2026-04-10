@@ -173,6 +173,62 @@ describe('removeSession() — recently-closed snapshot', () => {
     expect(payload.worktreeBaseBranch).toBe('main');
   });
 
+  /** Set up a Fix session linked to a preserved worktree record. */
+  function addFixSession() {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Fix: feature')!;
+    const p = appState.projects.find((q) => q.id === project.id)!;
+    const s = p.sessions.find((q) => q.id === session.id)!;
+    s.worktreePath = '/proj/.vibeyard-worktrees/fix1';
+    s.worktreeBranch = 'vibeyard/fix1-feature';
+    s.worktreeBaseBranch = 'main';
+
+    appState.addPreservedWorktree({
+      sessionId: 'orig-conflict',
+      projectId: project.id,
+      sessionName: 'feature',
+      worktreePath: '/proj/.vibeyard-worktrees/fix1',
+      branchName: 'vibeyard/fix1-feature',
+      baseBranch: 'main',
+      reason: 'merge conflict',
+      preservedAt: new Date().toISOString(),
+      activeFixSessionId: session.id,
+    });
+
+    return { project, session, projectRecord: p };
+  }
+
+  it('session-removed for a Fix session INCLUDES worktree fields (immediate cleanup)', () => {
+    const { project, session } = addFixSession();
+
+    const removedCb = vi.fn();
+    appState.on('session-removed', removedCb);
+    appState.removeSession(project.id, session.id);
+
+    const payload = removedCb.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.worktreePath).toBe('/proj/.vibeyard-worktrees/fix1');
+    expect(payload.worktreeBranch).toBe('vibeyard/fix1-feature');
+    expect(payload.worktreeBaseBranch).toBe('main');
+  });
+
+  it('Fix session close does NOT push a snapshot to recentlyClosedTabs', () => {
+    const { project, session, projectRecord } = addFixSession();
+
+    appState.removeSession(project.id, session.id);
+
+    expect(projectRecord.recentlyClosedTabs ?? []).toHaveLength(0);
+  });
+
+  it('Fix session close does NOT emit recently-closed-changed', () => {
+    const { project, session } = addFixSession();
+
+    const cb = vi.fn();
+    appState.on('recently-closed-changed', cb);
+    appState.removeSession(project.id, session.id);
+
+    expect(cb).not.toHaveBeenCalled();
+  });
+
   it('emits recently-closed-changed for snapshotable sessions', () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;

@@ -28,10 +28,18 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
     }
   }
 
-  // Snapshot the session for recently-closed stack (skip remote-terminal — ephemeral)
+  // Snapshot the session for recently-closed stack (skip remote-terminal — ephemeral).
+  // Also skip Fix sessions: they adopt an existing preserved worktree, so
+  // snapshotting them would strip the worktree fields from session-removed,
+  // preventing the preserved-record update from firing. Reopening a resolved
+  // Fix session is meaningless anyway — the worktree may already be pruned.
   const isSnapshotable = session.type !== 'remote-terminal';
+  const isFixSession = !!ctx.state.preservedWorktrees?.find(
+    r => r.activeFixSessionId === session.id,
+  );
+  const shouldSnapshot = isSnapshotable && !isFixSession;
   let evictedClosedTabs: ClosedTabSnapshot[] | undefined;
-  if (isSnapshotable) {
+  if (shouldSnapshot) {
     if (!project.recentlyClosedTabs) project.recentlyClosedTabs = [];
     // Strip runtime-only fields that are meaningless after reopen
     const { cost: _c, contextWindow: _cw, detectedDevServerUrl: _d, ...snapshotFields } = session;
@@ -50,8 +58,9 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
 
   // When the session is snapshotted, omit worktree fields from the event so
   // the session-removed handler defers cleanup. The snapshot now owns the
-  // worktree. For non-snapshotable sessions, pass fields for immediate cleanup.
-  const worktreeFields = isSnapshotable
+  // worktree. For non-snapshotable sessions (and Fix sessions), pass fields
+  // for immediate cleanup.
+  const worktreeFields = shouldSnapshot
     ? { sessionName: session.name, providerId: session.providerId }
     : {
         worktreePath: session.worktreePath,
@@ -86,7 +95,7 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   ctx.persist();
   ctx.emit('session-removed', { projectId, sessionId, ...worktreeFields, evictedClosedTabs });
   ctx.emit('session-changed');
-  if (isSnapshotable) ctx.emit('recently-closed-changed', projectId);
+  if (shouldSnapshot) ctx.emit('recently-closed-changed', projectId);
 }
 
 export function removeAllSessionsImpl(ctx: StateContext, projectId: string): void {
