@@ -220,6 +220,45 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
     }
   }
 
+  // Clean up deferred worktrees from recently-closed tab snapshots
+  for (const project of state.projects) {
+    if (!project.recentlyClosedTabs?.length) continue;
+    for (const entry of project.recentlyClosedTabs) {
+      const s = entry.session;
+      if (!s.worktreePath || !s.worktreeBranch || !s.worktreeBaseBranch) continue;
+      try {
+        const result = await closeSessionWorktree(
+          project.path, s.worktreePath, s.worktreeBranch,
+          s.worktreeBaseBranch, s.name, s.providerId ?? 'claude',
+        );
+        if (result.status === 'preserved') {
+          console.warn(`[worktree] closed-tab ${s.name}: preserved — ${result.reason}`);
+        } else {
+          console.info(`[worktree] closed-tab ${s.name}: ${result.reason}`);
+        }
+        const action = decidePreservedCloseAction({
+          parent: undefined,
+          result,
+          autoClearOnMerged,
+          closingSessionId: s.id,
+          closingSessionName: s.name,
+          closingProjectId: project.id,
+          worktreeBranch: s.worktreeBranch,
+          worktreeBaseBranch: s.worktreeBaseBranch,
+          worktreePath: s.worktreePath,
+        });
+        state.preservedWorktrees = applyPreservedCloseAction(
+          state.preservedWorktrees ?? [],
+          action,
+        );
+      } catch (err) {
+        console.warn(`[worktree] closed-tab ${s.name}: close failed:`, err);
+      }
+    }
+    project.recentlyClosedTabs = [];
+    mutated = true;
+  }
+
   if (mutated) {
     saveStateSync(state);
   }

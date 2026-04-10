@@ -93,6 +93,10 @@ export function initKeybindings(): void {
       showGoToLineBar(session.id);
     }
   });
+  shortcutManager.registerHandler('reopen-closed-tab', () => {
+    const project = appState.activeProject;
+    if (project) appState.reopenClosedTab(project.id);
+  });
   shortcutManager.registerHandler('help', () => showHelpDialog());
 
   document.addEventListener('keydown', (e) => {

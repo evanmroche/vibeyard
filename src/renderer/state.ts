@@ -29,6 +29,7 @@ import {
   findOrCreateLinkedBrowserTabImpl,
   addFileReaderSessionImpl,
   addMcpInspectorSessionImpl,
+  reopenClosedTabImpl,
   resumeFromHistoryImpl,
 } from './state/sessions.js';
 import {
@@ -352,6 +353,10 @@ class AppState {
   removeProject(id: string): void {
     const project = this.state.projects.find((p) => p.id === id);
     const sessions = project?.sessions ?? [];
+    // Capture deferred worktrees before the project is removed from state
+    const deferredWorktrees = (project?.recentlyClosedTabs ?? []).filter(
+      (e) => e.session.worktreePath && e.session.worktreeBranch && e.session.worktreeBaseBranch,
+    );
 
     this.state.projects = this.state.projects.filter((p) => p.id !== id);
     if (this.state.activeProjectId === id) {
@@ -360,6 +365,20 @@ class AppState {
     this.persist();
     for (const session of sessions) {
       this.emit('session-removed', { projectId: id, sessionId: session.id });
+    }
+    // Trigger worktree cleanup for deferred closed-tab worktrees.
+    // Include projectPath since the project is already removed from state.
+    for (const entry of deferredWorktrees) {
+      this.emit('session-removed', {
+        projectId: id,
+        projectPath: project!.path,
+        sessionId: entry.session.id,
+        worktreePath: entry.session.worktreePath,
+        worktreeBranch: entry.session.worktreeBranch,
+        worktreeBaseBranch: entry.session.worktreeBaseBranch,
+        sessionName: entry.session.name,
+        providerId: entry.session.providerId,
+      });
     }
     this.emit('project-removed', id);
     this.emit('project-changed');
@@ -415,6 +434,15 @@ class AppState {
 
   clearSessionHistory(projectId: string): void {
     clearSessionHistoryImpl(this, projectId);
+  }
+
+  reopenClosedTab(projectId: string): SessionRecord | undefined {
+    return reopenClosedTabImpl(this, projectId);
+  }
+
+  hasClosedTabs(projectId: string): boolean {
+    const project = this.state.projects.find((p) => p.id === projectId);
+    return (project?.recentlyClosedTabs?.length ?? 0) > 0;
   }
 
   resumeFromHistory(projectId: string, archivedSessionId: string): SessionRecord | undefined {

@@ -260,6 +260,37 @@ export function addMcpInspectorSessionImpl(ctx: StateContext, projectId: string,
   return session;
 }
 
+export function reopenClosedTabImpl(
+  ctx: StateContext,
+  projectId: string,
+): SessionRecord | undefined {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  if (!project?.recentlyClosedTabs?.length) return undefined;
+
+  const snapshot = project.recentlyClosedTabs.pop()!;
+  const old = snapshot.session;
+
+  // If a tab with the same cliSessionId is already open, just activate it
+  if (old.cliSessionId) {
+    const existing = project.sessions.find((s) => s.cliSessionId === old.cliSessionId);
+    if (existing) return activateExisting(ctx, project, existing);
+  }
+
+  // Clone all fields from the snapshot, only overriding id and createdAt.
+  // Runtime-only fields (cost, contextWindow, detectedDevServerUrl) were
+  // already stripped when the snapshot was created in removeSessionImpl.
+  const { id: _id, createdAt: _ca, ...rest } = old;
+  const session: SessionRecord = {
+    ...rest,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+
+  commitNewSession(ctx, project, session, true);
+  ctx.emit('recently-closed-changed', projectId);
+  return session;
+}
+
 export function resumeFromHistoryImpl(
   ctx: StateContext,
   projectId: string,

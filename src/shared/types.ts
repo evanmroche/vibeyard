@@ -187,6 +187,11 @@ export interface SessionRecord {
   linkedCliSessionId?: string;
 }
 
+export interface ClosedTabSnapshot {
+  session: SessionRecord;
+  closedAt: string;
+}
+
 export interface ArchivedSession {
   id: string;
   name: string;
@@ -228,6 +233,7 @@ export interface ProjectRecord {
     splitDirection: 'horizontal' | 'vertical';
   };
   sessionHistory?: ArchivedSession[];
+  recentlyClosedTabs?: ClosedTabSnapshot[];
   insights?: ProjectInsightsData;
   defaultArgs?: string;
   terminalPanelOpen?: boolean;

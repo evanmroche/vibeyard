@@ -1,7 +1,7 @@
-import type { ContextWindowInfo, CostInfo, ProjectRecord, SessionRecord } from '../../shared/types.js';
+import type { ClosedTabSnapshot, ContextWindowInfo, CostInfo, ProjectRecord, SessionRecord } from '../../shared/types.js';
 import { getCost } from '../session-cost.js';
 import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
-import { MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
+import { MAX_RECENTLY_CLOSED_TABS, MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
 import { archiveSessionImpl } from './session-history.js';
 
 export function findSessionByIdImpl(ctx: StateContext, sessionId: string): SessionRecord | undefined {
@@ -28,14 +28,38 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
     }
   }
 
-  // Capture worktree fields before deletion so the session-removed listener can clean up
-  const worktreeFields = {
-    worktreePath: session.worktreePath,
-    worktreeBranch: session.worktreeBranch,
-    worktreeBaseBranch: session.worktreeBaseBranch,
-    sessionName: session.name,
-    providerId: session.providerId,
-  };
+  // Snapshot the session for recently-closed stack (skip remote-terminal — ephemeral)
+  const isSnapshotable = session.type !== 'remote-terminal';
+  let evictedClosedTabs: ClosedTabSnapshot[] | undefined;
+  if (isSnapshotable) {
+    if (!project.recentlyClosedTabs) project.recentlyClosedTabs = [];
+    // Strip runtime-only fields that are meaningless after reopen
+    const { cost: _c, contextWindow: _cw, detectedDevServerUrl: _d, ...snapshotFields } = session;
+    project.recentlyClosedTabs.push({
+      session: { ...snapshotFields },
+      closedAt: new Date().toISOString(),
+    });
+    // Evict oldest entries beyond the cap — their worktrees need cleanup
+    if (project.recentlyClosedTabs.length > MAX_RECENTLY_CLOSED_TABS) {
+      evictedClosedTabs = [];
+      while (project.recentlyClosedTabs.length > MAX_RECENTLY_CLOSED_TABS) {
+        evictedClosedTabs.push(project.recentlyClosedTabs.shift()!);
+      }
+    }
+  }
+
+  // When the session is snapshotted, omit worktree fields from the event so
+  // the session-removed handler defers cleanup. The snapshot now owns the
+  // worktree. For non-snapshotable sessions, pass fields for immediate cleanup.
+  const worktreeFields = isSnapshotable
+    ? { sessionName: session.name, providerId: session.providerId }
+    : {
+        worktreePath: session.worktreePath,
+        worktreeBranch: session.worktreeBranch,
+        worktreeBaseBranch: session.worktreeBaseBranch,
+        sessionName: session.name,
+        providerId: session.providerId,
+      };
 
   // Unlink any sibling browser-tab sessions that were following this CLI
   // session's dev server. We keep the browsers around — the user may still
@@ -60,8 +84,9 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   }
   project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== sessionId);
   ctx.persist();
-  ctx.emit('session-removed', { projectId, sessionId, ...worktreeFields });
+  ctx.emit('session-removed', { projectId, sessionId, ...worktreeFields, evictedClosedTabs });
   ctx.emit('session-changed');
+  if (isSnapshotable) ctx.emit('recently-closed-changed', projectId);
 }
 
 export function removeAllSessionsImpl(ctx: StateContext, projectId: string): void {

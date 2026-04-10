@@ -4,6 +4,8 @@ export const MAX_SESSION_NAME_LENGTH = 60;
 
 export const NAV_HISTORY_MAX = 50;
 
+export const MAX_RECENTLY_CLOSED_TABS = 10;
+
 export type EventType =
   | 'project-added'
   | 'project-removed'
@@ -20,6 +22,7 @@ export type EventType =
   | 'sidebar-toggled'
   | 'cli-session-cleared'
   | 'linked-browser-url-changed'
+  | 'recently-closed-changed'
   | 'state-loaded';
 
 export type EventCallback = (data?: unknown) => void;

@@ -187,12 +187,14 @@ async function onSessionAdded(data: unknown): Promise<void> {
 async function onSessionRemoved(data: unknown): Promise<void> {
   const payload = data as {
     projectId: string;
+    projectPath?: string;
     sessionId: string;
     worktreePath?: string;
     worktreeBranch?: string;
     worktreeBaseBranch?: string;
     sessionName?: string;
     providerId?: import('../../shared/types').ProviderId;
+    evictedClosedTabs?: import('../../shared/types').ClosedTabSnapshot[];
   };
   const { sessionId } = payload;
 
@@ -221,7 +223,8 @@ async function onSessionRemoved(data: unknown): Promise<void> {
   // Surfaced via the topbar merge indicator (worktree-merge-tracker).
   if (payload.worktreePath && payload.worktreeBranch && payload.worktreeBaseBranch) {
     const project = appState.projects.find(p => p.id === payload.projectId);
-    if (!project) return;
+    const projectPath = project?.path ?? payload.projectPath;
+    if (!projectPath) return;
     const sessionName = payload.sessionName ?? 'session';
     // If this closing session is a Fix session for an existing preserved
     // record, reuse the parent's identity across the close so the row
@@ -230,7 +233,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     startMergeTracker(sessionId, sessionName, payload.worktreeBaseBranch);
     try {
       const result = await window.vibeyard.worktree.close(
-        project.path,
+        projectPath,
         payload.worktreePath,
         payload.worktreeBranch,
         payload.worktreeBaseBranch,
@@ -271,6 +274,27 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     } catch (err) {
       completeMergeTracker(sessionId);
       console.warn('[worktree] close failed:', err);
+    }
+  }
+
+  // Clean up worktrees from evicted recently-closed tab snapshots.
+  // These are background cleanup — no merge tracker UI.
+  if (payload.evictedClosedTabs) {
+    const evictProjectPath = appState.projects.find(p => p.id === payload.projectId)?.path ?? payload.projectPath;
+    if (evictProjectPath) {
+      for (const entry of payload.evictedClosedTabs) {
+        const s = entry.session;
+        if (s.worktreePath && s.worktreeBranch && s.worktreeBaseBranch) {
+          try {
+            await window.vibeyard.worktree.close(
+              evictProjectPath, s.worktreePath, s.worktreeBranch,
+              s.worktreeBaseBranch, s.name, s.providerId ?? 'claude', false,
+            );
+          } catch (err) {
+            console.warn('[worktree] evicted closed-tab cleanup failed:', err);
+          }
+        }
+      }
     }
   }
 }

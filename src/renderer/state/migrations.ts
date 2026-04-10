@@ -80,6 +80,15 @@ export function migrateLoadedState(loaded: PersistedState): void {
       }
     }
   }
+
+  // Recently-closed tab snapshots are runtime-only — PTYs don't survive
+  // restart, and deferred worktrees were cleaned up by the quit handler.
+  // Clear so stale entries don't confuse users.
+  for (const project of loaded.projects) {
+    if (project.recentlyClosedTabs) {
+      delete (project as Record<string, unknown>).recentlyClosedTabs;
+    }
+  }
 }
 
 /**
