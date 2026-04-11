@@ -11,8 +11,8 @@
  * in the worktree's `.claude/settings.json`. Session context is threaded in
  * via the VIBEYARD_* env vars that `spawnPty` sets on the PTY process.
  */
-import { classifyCommand } from './rules';
-import { readWorktreeContextFromEnv } from './env';
+import { classifyCommand, classifyFileWrite, type Decision } from './rules';
+import { readWorktreeContextFromEnv, type WorktreeContext } from './env';
 
 function readStdin(): Promise<string> {
   return new Promise((resolve) => {
@@ -26,23 +26,43 @@ function readStdin(): Promise<string> {
   });
 }
 
+interface HookInput {
+  tool_name?: string;
+  tool_input?: { command?: string; file_path?: string; notebook_path?: string };
+}
+
+/** Tools whose `tool_input.file_path` must live inside the worktree. */
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+function decideForInput(input: HookInput, ctx: WorktreeContext): Decision {
+  const tool = input?.tool_name;
+  if (!tool) return { kind: 'allow' };
+
+  if (tool === 'Bash') {
+    const command = input?.tool_input?.command ?? '';
+    return classifyCommand(command, ctx);
+  }
+
+  if (WRITE_TOOLS.has(tool)) {
+    // NotebookEdit historically used `notebook_path`; Write/Edit use `file_path`.
+    const filePath = input?.tool_input?.file_path ?? input?.tool_input?.notebook_path ?? '';
+    return classifyFileWrite(filePath, ctx);
+  }
+
+  return { kind: 'allow' };
+}
+
 async function main(): Promise<void> {
   try {
     const raw = await readStdin();
     if (!raw) return;
 
-    const input = JSON.parse(raw) as {
-      tool_name?: string;
-      tool_input?: { command?: string };
-    };
+    const input = JSON.parse(raw) as HookInput;
 
-    if (input?.tool_name && input.tool_name !== 'Bash') return;
-
-    const command = input?.tool_input?.command ?? '';
     const ctx = readWorktreeContextFromEnv();
     if (!ctx.worktreePath) return;
 
-    const decision = classifyCommand(command, ctx);
+    const decision = decideForInput(input, ctx);
     if (decision.kind === 'allow') return;
 
     const payload = {

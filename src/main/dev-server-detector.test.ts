@@ -129,4 +129,37 @@ describe('dev-server-detector', () => {
   it('ignores empty chunks', () => {
     expect(feedSessionOutput('s1', '')).toBeNull();
   });
+
+  // #11 — extended hostname families
+  describe('extended loopback hostnames', () => {
+    it('detects an IPv6 loopback [::1] URL', () => {
+      expect(
+        feedSessionOutput('s1', '  ➜  Local:   http://[::1]:5173/\n'),
+      ).toBe('http://[::1]:5173');
+    });
+
+    it('detects a *.localhost URL (Tauri dev style)', () => {
+      expect(
+        feedSessionOutput('s1', '  ➜  Local:   http://tauri.localhost:1420/\n'),
+      ).toBe('http://tauri.localhost:1420');
+    });
+
+    it('detects a *.local URL', () => {
+      expect(
+        feedSessionOutput('s1', '  Local: http://myapp.local:8080/\n'),
+      ).toBe('http://myapp.local:8080');
+    });
+
+    it('detects a *.test URL (dnsmasq setup)', () => {
+      expect(
+        feedSessionOutput('s1', '  Local: http://myapp.test:3000/\n'),
+      ).toBe('http://myapp.test:3000');
+    });
+
+    it('does not match random public hostnames', () => {
+      expect(
+        feedSessionOutput('s1', 'Visit http://example.com:80/ for docs\n'),
+      ).toBeNull();
+    });
+  });
 });

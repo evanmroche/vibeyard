@@ -55,12 +55,59 @@ function hasUnparseableConstruct(command: string): boolean {
   );
 }
 
+/** Strip matching surrounding `"..."` or `'...'` from a shell arg token. */
+function unquote(tok: string): string {
+  if (tok.length >= 2) {
+    const first = tok[0];
+    const last = tok[tok.length - 1];
+    if ((first === '"' || first === "'") && first === last) {
+      return tok.slice(1, -1);
+    }
+  }
+  return tok;
+}
+
 /** Resolve `tok` relative to `cwd` and return an absolute path with trailing sep. */
 function resolveAgainstCwd(tok: string, cwd: string): string {
-  const raw = tok.replace(/^["']|["']$/g, '');
+  const raw = unquote(tok);
   if (!raw) return cwd;
   const abs = path.isAbsolute(raw) ? raw : path.resolve(cwd, raw);
   return abs;
+}
+
+/**
+ * True if the token contains shell expansion we can't safely expand without
+ * executing the shell. `rm -rf $HOME` tokenizes to a literal `$HOME` string
+ * that `path.resolve` treats as a directory name — at runtime the shell
+ * expands it and deletes the user's home. Same for tilde, `${VAR}`, `${X:-y}`.
+ *
+ * We don't know the actual target, so we escalate to `ask` rather than
+ * silently allowing. Fail-ask is safer than fail-open for `rm`.
+ */
+function hasShellExpansion(tok: string): boolean {
+  const raw = unquote(tok);
+  if (!raw) return false;
+  if (raw.startsWith('~')) return true;
+  // `$VAR`, `${VAR}`, `$1` — any `$` followed by an alpha/underscore/brace/digit
+  if (/\$[A-Za-z_0-9{]/.test(raw)) return true;
+  return false;
+}
+
+/**
+ * True if `tok` would cause `rm` to follow a Vibeyard-managed symlink into
+ * the base repo. Vibeyard creates `<worktree>/node_modules` as an absolute
+ * symlink to `<project>/node_modules` so sessions can share the dep cache.
+ * `rm -rf node_modules` unlinks the symlink (safe); `rm -rf node_modules/`
+ * with a trailing slash follows the symlink and wipes the real directory —
+ * taking down every sibling session's deps at once.
+ */
+function isNodeModulesSymlinkFollow(tok: string, cwd: string, ctx: NormalizedContext): boolean {
+  const raw = unquote(tok);
+  if (!raw) return false;
+  if (!raw.endsWith('/')) return false;
+  // `path.resolve` strips trailing separators during normalization.
+  const abs = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(cwd, raw);
+  return abs === path.join(ctx.worktreePath, 'node_modules');
 }
 
 /** True if `target` is the same path as, or lies underneath, `root`. */
@@ -161,11 +208,25 @@ function classifySub(sub: string, cwd: string, ctx: NormalizedContext): Decision
 
   // Only deny when the `rm` target is *at or above* the worktree — deleting
   // subdirectories like `dist` or `node_modules` inside the worktree is
-  // perfectly normal.
+  // perfectly normal. Shell-expansion targets (`$HOME`, `~`) and
+  // trailing-slash symlink follows (`node_modules/`) escalate to `ask`
+  // because we can't statically resolve what the shell will do.
   if (isDestructiveRm(tokens)) {
     for (let i = 1; i < tokens.length; i++) {
       const t = tokens[i];
       if (t.startsWith('-')) continue;
+      if (hasShellExpansion(t)) {
+        return {
+          kind: 'ask',
+          reason: `\`rm\` target \`${t}\` contains shell expansion (\`$VAR\` / \`~\`) — we can't verify where it resolves until runtime. Allow?`,
+        };
+      }
+      if (isNodeModulesSymlinkFollow(t, cwd, ctx)) {
+        return {
+          kind: 'ask',
+          reason: `\`rm -rf node_modules/\` with a trailing slash follows Vibeyard's symlink into the project's real \`node_modules\` — this would wipe every sibling session's deps. Use \`rm -rf node_modules\` (no slash) to remove only the symlink. Allow anyway?`,
+        };
+      }
       const abs = resolveAgainstCwd(t, cwd);
       if (isPathInsideOrEqual(ctx.worktreePath, abs)) {
         return {
@@ -349,11 +410,16 @@ function classifySub(sub: string, cwd: string, ctx: NormalizedContext): Decision
 /**
  * Main entry point. Walks a compound command, tracking cwd shifts from
  * leading `cd` sub-commands, and returns the first non-allow decision found.
+ *
+ * Fail-open is *per sub-command*: if one segment of a compound command uses
+ * `$(...)`/eval/backticks/heredocs we can't statically reason about it, so
+ * we skip that sub — but still classify every other sub. The previous
+ * whole-command short-circuit meant `git status && rm -rf / && echo $(pwd)`
+ * slipped through because one sub was unparseable.
  */
 export function classifyCommand(command: string, ctx: WorktreeContext): Decision {
   if (!command || !command.trim()) return ALLOW;
   if (!ctx.worktreePath) return ALLOW;
-  if (hasUnparseableConstruct(command)) return ALLOW;
 
   const normalized: NormalizedContext = {
     worktreePath: path.resolve(ctx.worktreePath),
@@ -367,6 +433,10 @@ export function classifyCommand(command: string, ctx: WorktreeContext): Decision
   let cwd = normalized.worktreePath;
 
   for (const sub of subs) {
+    if (hasUnparseableConstruct(sub)) {
+      // Fail-open this sub only — keep classifying the rest of the command.
+      continue;
+    }
     const tokens = tokenize(sub);
     if (tokens[0] === 'cd' && tokens[1]) {
       cwd = resolveAgainstCwd(tokens[1], cwd);
@@ -377,4 +447,30 @@ export function classifyCommand(command: string, ctx: WorktreeContext): Decision
   }
 
   return ALLOW;
+}
+
+/**
+ * Classify a Write / Edit / MultiEdit / NotebookEdit tool call by its target
+ * file path. Denies when the target resolves outside the session's worktree,
+ * so a Claude Code session running inside a Vibeyard worktree can't reach
+ * out and edit the parent project (or anywhere else on the user's machine).
+ *
+ * Read/Glob/Grep are intentionally not classified here — they're bounded
+ * reads and Claude Code's own sandboxing controls them. Write-family tools
+ * are the ones that can actually damage state outside the worktree.
+ */
+export function classifyFileWrite(
+  filePath: string,
+  ctx: WorktreeContext,
+): Decision {
+  if (!filePath || !ctx.worktreePath) return ALLOW;
+  const worktreeAbs = path.resolve(ctx.worktreePath);
+  const target = path.isAbsolute(filePath)
+    ? path.resolve(filePath)
+    : path.resolve(worktreeAbs, filePath);
+  if (isPathInsideOrEqual(target, worktreeAbs)) return ALLOW;
+  return {
+    kind: 'deny',
+    reason: `Refusing to write \`${target}\` — outside this session's worktree (${worktreeAbs}). Worktree sessions must edit files inside their own workspace; use the base session to touch project files.`,
+  };
 }
