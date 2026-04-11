@@ -295,6 +295,25 @@ export function showPreferencesModal(): void {
       devServerRow.appendChild(devServerCheckbox);
       content.appendChild(devServerRow);
 
+      const summariesRow = document.createElement('div');
+      summariesRow.className = 'modal-toggle-field';
+
+      const summariesLabel = document.createElement('label');
+      summariesLabel.htmlFor = 'pref-worktree-summaries';
+      summariesLabel.textContent = 'Auto-name sessions from worktree commits (uses your CLI credits)';
+
+      const summariesCheckbox = document.createElement('input');
+      summariesCheckbox.type = 'checkbox';
+      summariesCheckbox.id = 'pref-worktree-summaries';
+      summariesCheckbox.checked = appState.preferences.worktreeSummaries !== false;
+      summariesCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeSummaries', summariesCheckbox.checked);
+      });
+
+      summariesRow.appendChild(summariesLabel);
+      summariesRow.appendChild(summariesCheckbox);
+      content.appendChild(summariesRow);
+
     } else if (section === 'appearance') {
       const themeRow = document.createElement('div');
       themeRow.className = 'modal-toggle-field';

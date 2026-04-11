@@ -19,6 +19,7 @@ export interface VibeyardApi {
     onClaudeSessionId(callback: (sessionId: string, claudeSessionId: string) => void): () => void;
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
     onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
+    onDerivedNameChanged(callback: (sessionId: string, derivedName: string, updatedAt: string) => void): () => void;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;
@@ -60,6 +61,7 @@ export interface VibeyardApi {
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
+    summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
   };
   update: {
     checkNow(): Promise<void>;

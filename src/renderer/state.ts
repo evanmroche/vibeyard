@@ -48,6 +48,7 @@ import {
   updateSessionBrowserTabUrlImpl,
   setDetectedDevServerUrlImpl,
   renameSessionImpl,
+  applyDerivedNameImpl,
 } from './state/session-removal.js';
 import {
   getSessionHistoryImpl,
@@ -505,6 +506,10 @@ class AppState {
 
   renameSession(projectId: string, sessionId: string, name: string, userRenamed?: boolean): void {
     renameSessionImpl(this, projectId, sessionId, name, userRenamed);
+  }
+
+  applyDerivedName(sessionId: string, derivedName: string, updatedAt: string): void {
+    applyDerivedNameImpl(this, sessionId, derivedName, updatedAt);
   }
 
   toggleSplit(): void {

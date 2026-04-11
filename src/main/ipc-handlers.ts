@@ -26,6 +26,12 @@ import {
   feedSessionOutput as feedDevServerDetector,
   clearSession as clearDevServerDetectorSession,
 } from './dev-server-detector';
+import {
+  startForSession as startSummaryWatcher,
+  stopForSession as stopSummaryWatcher,
+  setEnabled as setSummaryWatcherEnabled,
+} from './worktree-summary-watcher';
+import { summarizeWorktree } from './worktree-summary';
 
 /** Cached on every `store:save`; read on the PTY data hot path. */
 let autoDetectDevServerEnabled = true;
@@ -34,6 +40,7 @@ try {
   if (initial.preferences?.autoDetectDevServer === false) {
     autoDetectDevServerEnabled = false;
   }
+  setSummaryWatcherEnabled(initial.preferences?.worktreeSummaries !== false);
 } catch { /* fall back to enabled default */ }
 
 /**
@@ -58,6 +65,15 @@ function findWorktreeContext(
       baseBranch: session.worktreeBaseBranch,
       projectPath: project.path,
     };
+  }
+  return null;
+}
+
+/** Locate a session record in the persisted store by id. */
+function findSessionRecord(state: PersistedState, sessionId: string) {
+  for (const project of state.projects) {
+    const session = project.sessions.find((s) => s.id === sessionId);
+    if (session) return session;
   }
   return null;
 }
@@ -146,6 +162,24 @@ export function registerIpcHandlers(): void {
       provider.installWorktreeGuardrails?.(worktreeContext);
     }
 
+    // Start the worktree-summary watcher for sessions with a worktree +
+    // an unlocked derivedName slot. The watcher is gated by the
+    // `worktreeSummaries` preference via `setEnabled`, so when the pref
+    // is off this is a no-op.
+    if (worktreeContext) {
+      const persistedSession = findSessionRecord(state, sessionId);
+      if (!persistedSession?.derivedNameLocked) {
+        startSummaryWatcher({
+          sessionId,
+          worktreePath: worktreeContext.worktreePath,
+          worktreeBranch: worktreeContext.worktreeBranch,
+          baseBranch: worktreeContext.baseBranch,
+          providerId,
+          lastRunAt: persistedSession?.derivedNameUpdatedAt,
+        });
+      }
+    }
+
     spawnPty(
       sessionId,
       cwd,
@@ -170,6 +204,7 @@ export function registerIpcHandlers(): void {
         cleanupSessionStatus(sessionId);
         unregisterCodexSession(sessionId);
         clearDevServerDetectorSession(sessionId);
+        stopSummaryWatcher(sessionId);
         if (isSilencedExit(sessionId)) return; // old PTY killed for re-spawn
         const w = BrowserWindow.getAllWindows()[0];
         if (w && !w.isDestroyed()) {
@@ -212,6 +247,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('pty:kill', (_event, sessionId: string) => {
     clearDevServerDetectorSession(sessionId);
+    stopSummaryWatcher(sessionId);
     killPty(sessionId);
   });
 
@@ -248,6 +284,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('store:save', (_event, state: PersistedState) => {
     autoDetectDevServerEnabled = state.preferences?.autoDetectDevServer !== false;
+    setSummaryWatcherEnabled(state.preferences?.worktreeSummaries !== false);
     saveState(state);
   });
 
@@ -390,6 +427,38 @@ export function registerIpcHandlers(): void {
     }
     return getConflictFiles(resolvedWorktree);
   });
+
+  ipcMain.handle(
+    'worktree:summarize',
+    async (
+      _event,
+      worktreePath: string,
+      worktreeBranch: string,
+      baseBranch: string,
+      providerId: ProviderId = 'claude',
+    ) => {
+      // Safety: only summarize paths under a known project's
+      // .vibeyard-worktrees container.
+      const resolvedWorktree = path.resolve(worktreePath);
+      const state = loadState();
+      const ok = state.projects.some(p => {
+        const prefix = path.resolve(p.path) + path.sep + '.vibeyard-worktrees' + path.sep;
+        return resolvedWorktree.startsWith(prefix);
+      });
+      if (!ok) return null;
+      try {
+        return await summarizeWorktree({
+          worktreePath: resolvedWorktree,
+          worktreeBranch,
+          baseBranch,
+          providerId,
+        });
+      } catch (err) {
+        console.warn('worktree:summarize failed:', err);
+        return null;
+      }
+    },
+  );
 
   ipcMain.handle('worktree:reveal', (_event, projectPath: string, worktreePath: string) => {
     // Only allow paths under <projectPath>/.vibeyard-worktrees/ — refuses

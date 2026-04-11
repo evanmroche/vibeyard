@@ -192,6 +192,22 @@ export interface SessionRecord {
   detectedDevServerUrl?: string;
   /** On a browser-tab session, the CLI session whose dev server it follows. */
   linkedCliSessionId?: string;
+  /**
+   * Auto-generated display name synthesized from the session's worktree
+   * commits by the session's CLI provider in headless mode. When set,
+   * `getDisplayName(session)` prefers this over `name` everywhere in the
+   * UI. Never overwrites `name` directly so a user-supplied rename
+   * remains recoverable.
+   */
+  derivedName?: string;
+  /** ISO timestamp when `derivedName` was last regenerated. */
+  derivedNameUpdatedAt?: string;
+  /**
+   * Set to `true` when the user manually renames a session. Locks
+   * `derivedName` regeneration off permanently for this session so the
+   * user's intent always wins.
+   */
+  derivedNameLocked?: boolean;
 }
 
 export interface ClosedTabSnapshot {
@@ -278,6 +294,14 @@ export interface Preferences {
    * as a clickable badge on the session tab. Toggle off to disable detection.
    */
   autoDetectDevServer?: boolean;
+  /**
+   * When true (default), Vibeyard asks each session's CLI provider (in
+   * headless mode) to synthesize a short display name from the worktree's
+   * commits. Names regenerate on each new commit, with a 2s debounce and
+   * a 60s cooldown per session. Disable to stop using the user's CLI
+   * credits for auto-naming.
+   */
+  worktreeSummaries?: boolean;
   defaultProvider?: ProviderId;
   theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;

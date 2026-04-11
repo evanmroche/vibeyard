@@ -23,6 +23,12 @@ export interface VibeyardApi {
     onToolFailure(callback: (sessionId: string, data: ToolFailureData) => void): () => void;
     onInspectorEvents(callback: (sessionId: string, events: InspectorEvent[]) => void): () => void;
     onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
+    /**
+     * Fires when the main process synthesizes a new display name for a
+     * session from its worktree commits. Listeners should apply the new
+     * name to `session.derivedName` and persist.
+     */
+    onDerivedNameChanged(callback: (sessionId: string, derivedName: string, updatedAt: string) => void): () => void;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;
@@ -73,6 +79,13 @@ export interface VibeyardApi {
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
+    /**
+     * Ask the session's CLI provider (in headless mode) to synthesize a
+     * short display name from the worktree's commits. Returns the
+     * synthesized name or null if no commits / provider doesn't
+     * support headless queries / the call failed.
+     */
+    summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
   };
   update: {
     checkNow(): Promise<void>;
@@ -186,6 +199,9 @@ const api: VibeyardApi = {
     onDevServerDetected: (callback) =>
       onChannel('session:devServerDetected', (sessionId, url) =>
         callback(sessionId as string, url as string)),
+    onDerivedNameChanged: (callback) =>
+      onChannel('session:derivedNameChanged', (sessionId, derivedName, updatedAt) =>
+        callback(sessionId as string, derivedName as string, updatedAt as string)),
   },
   fs: {
     isDirectory: (path) => ipcRenderer.invoke('fs:isDirectory', path),
@@ -240,6 +256,8 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
     getConflictFiles: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:getConflictFiles', projectPath, worktreePath),
+    summarize: (worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId) =>
+      ipcRenderer.invoke('worktree:summarize', worktreePath, worktreeBranch, baseBranch, providerId || 'claude'),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),

@@ -1,6 +1,7 @@
 import { stripAnsi } from '../ansi';
 import { appState } from '../state.js';
 import { fitAllVisible } from './terminal-pane.js';
+import { getDisplayName } from '../../shared/session-display.js';
 
 interface DebugEvent {
   timestamp: number;
@@ -49,7 +50,7 @@ function shortSessionId(id: string): string {
 function getSessionName(sessionId: string): string {
   for (const project of appState.projects) {
     const session = project.sessions.find(s => s.id === sessionId);
-    if (session) return session.name;
+    if (session) return getDisplayName(session);
   }
   return shortSessionId(sessionId);
 }
@@ -64,7 +65,7 @@ function resolveSessionFilter(query: string): string {
   const lowerQuery = query.toLowerCase();
   for (const project of appState.projects) {
     for (const session of project.sessions) {
-      if (session.name.toLowerCase().includes(lowerQuery)) return session.id;
+      if (getDisplayName(session).toLowerCase().includes(lowerQuery)) return session.id;
     }
   }
   const prefixMatch = events.find(e => e.sessionId.startsWith(query));

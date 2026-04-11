@@ -1,5 +1,6 @@
 import { appState } from '../state.js';
 import type { PreservedWorktreeRecord, ProviderId } from '../../shared/types.js';
+import { getDisplayName } from '../../shared/session-display.js';
 import {
   onChange as onMergeChange,
   getInFlight,
@@ -139,7 +140,7 @@ function getPending(): PendingMergeEntry[] {
       out.push({
         origin: 'active',
         sessionId: session.id,
-        sessionName: session.name,
+        sessionName: getDisplayName(session),
         providerId: session.providerId ?? 'claude',
         projectId: project.id,
         projectPath: project.path,
@@ -156,7 +157,7 @@ function getPending(): PendingMergeEntry[] {
       out.push({
         origin: 'snapshot',
         sessionId: s.id,
-        sessionName: s.name,
+        sessionName: getDisplayName(s),
         providerId: s.providerId ?? 'claude',
         projectId: project.id,
         projectPath: project.path,
