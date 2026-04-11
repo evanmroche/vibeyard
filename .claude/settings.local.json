@@ -1,7 +1,15 @@
 {
-  "permissions": {
-    "allow": [
-      "Bash(npm test:*)"
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /Users/evanroche/Desktop/Vibeyard.app/Contents/Resources/app.asar/dist/main/main/worktree-guardrail/hook.js"
+          }
+        ]
+      }
     ]
   }
 }
