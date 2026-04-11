@@ -238,6 +238,25 @@ export function showPreferencesModal(): void {
       worktreeRow.appendChild(worktreePerSessionCheckbox);
       content.appendChild(worktreeRow);
 
+      const guardrailRow = document.createElement('div');
+      guardrailRow.className = 'modal-toggle-field';
+
+      const guardrailLabel = document.createElement('label');
+      guardrailLabel.htmlFor = 'pref-worktree-guardrail';
+      guardrailLabel.textContent = 'Guard against destructive git ops in worktree sessions (Claude Code only)';
+
+      const guardrailCheckbox = document.createElement('input');
+      guardrailCheckbox.type = 'checkbox';
+      guardrailCheckbox.id = 'pref-worktree-guardrail';
+      guardrailCheckbox.checked = appState.preferences.worktreeGuardrail !== false;
+      guardrailCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeGuardrail', guardrailCheckbox.checked);
+      });
+
+      guardrailRow.appendChild(guardrailLabel);
+      guardrailRow.appendChild(guardrailCheckbox);
+      content.appendChild(guardrailRow);
+
       const autoClearRow = document.createElement('div');
       autoClearRow.className = 'modal-toggle-field';
 

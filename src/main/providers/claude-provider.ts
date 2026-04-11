@@ -10,6 +10,8 @@ import { startConfigWatcher as startConfigWatch, stopConfigWatcher as stopConfig
 import { installHooksOnly, installStatusLine, getClaudeConfig } from '../claude-cli';
 import { guardedInstall, validateSettings, reinstallSettings } from '../settings-guard';
 import { resolveBinary, validateBinaryExists } from './resolve-binary';
+import { ensureExcludeEntry } from '../worktree-manager';
+import type { WorktreeContext } from '../worktree-guardrail/env';
 
 const binaryCache = { path: null as string | null };
 
@@ -176,6 +178,51 @@ export class ClaudeProvider implements CliProvider {
       try {
         if (fs.readdirSync(fromDir).length === 0) fs.rmdirSync(fromDir);
       } catch { /* non-fatal */ }
+    }
+  }
+
+  /**
+   * Write a per-session `.claude/settings.local.json` into the worktree that
+   * registers a PreToolUse hook pointing at Vibeyard's compiled guardrail
+   * script.
+   *
+   * We target `settings.local.json` (not `settings.json`) because by Claude
+   * Code convention the `.local` variant is gitignored — this avoids any
+   * risk of Vibeyard's absolute hook script path leaking into the user's
+   * main branch via the auto-merge lifecycle. We also defensively add the
+   * file to the worktree's `.git/info/exclude` as a second line of defense.
+   *
+   * Best-effort: any filesystem error is logged and swallowed — a missing
+   * guardrail is better than a session that won't start.
+   */
+  installWorktreeGuardrails(opts: WorktreeContext): void {
+    try {
+      const hookScriptPath = path.join(__dirname, '..', 'worktree-guardrail', 'hook.js');
+      const settingsDir = path.join(opts.worktreePath, '.claude');
+      const settingsFile = path.join(settingsDir, 'settings.local.json');
+
+      const settings = {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: 'Bash',
+              hooks: [
+                {
+                  type: 'command',
+                  command: `node ${hookScriptPath}`,
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      fs.mkdirSync(settingsDir, { recursive: true });
+      fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
+
+      ensureExcludeEntry(opts.worktreePath, '.claude/settings.local.json');
+    } catch (err) {
+      console.warn('[claude-provider] installWorktreeGuardrails failed:', err);
     }
   }
 

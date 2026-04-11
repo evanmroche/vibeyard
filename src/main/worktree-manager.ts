@@ -62,7 +62,7 @@ function slugify(input: string): string {
  * submodules and worktrees). Non-fatal: if the exclude file is unreachable,
  * just skips the update.
  */
-function ensureExcludeEntry(projectPath: string, entry: string): void {
+export function ensureExcludeEntry(projectPath: string, entry: string): void {
   const dotGit = path.join(projectPath, '.git');
   let gitDir: string;
   try {

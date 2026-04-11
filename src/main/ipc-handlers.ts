@@ -37,6 +37,32 @@ try {
 } catch { /* fall back to enabled default */ }
 
 /**
+ * Walk the persisted store to find the session by id and build a
+ * WorktreeContext from it. Returns null if the session isn't backed by a
+ * Vibeyard worktree. Used by `pty:create` to thread env vars into the PTY
+ * and to install the Claude Code guardrail hook.
+ */
+function findWorktreeContext(
+  state: PersistedState,
+  sessionId: string,
+): import('./worktree-guardrail/env').WorktreeContext | null {
+  for (const project of state.projects) {
+    const session = project.sessions.find((s) => s.id === sessionId);
+    if (!session) continue;
+    if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
+      return null;
+    }
+    return {
+      worktreePath: session.worktreePath,
+      worktreeBranch: session.worktreeBranch,
+      baseBranch: session.worktreeBaseBranch,
+      projectPath: project.path,
+    };
+  }
+  return null;
+}
+
+/**
  * Check if a resolved path is within one of the known project directories.
  */
 function isWithinKnownProject(resolvedPath: string): boolean {
@@ -110,6 +136,16 @@ export function registerIpcHandlers(): void {
       registerPendingCodexSession(sessionId);
     }
 
+    // Look up persisted worktree metadata for this session so we can (a)
+    // install the PreToolUse guardrail into the worktree's .claude dir and
+    // (b) thread VIBEYARD_* env vars into the PTY for the hook to read.
+    const state = loadState();
+    const worktreeContext = findWorktreeContext(state, sessionId);
+    const guardrailEnabled = state.preferences?.worktreeGuardrail !== false;
+    if (worktreeContext && guardrailEnabled && providerId === 'claude') {
+      provider.installWorktreeGuardrails?.(worktreeContext);
+    }
+
     spawnPty(
       sessionId,
       cwd,
@@ -139,7 +175,8 @@ export function registerIpcHandlers(): void {
         if (w && !w.isDestroyed()) {
           w.webContents.send('pty:exit', sessionId, exitCode, signal);
         }
-      }
+      },
+      worktreeContext ?? undefined
     );
   });
 
