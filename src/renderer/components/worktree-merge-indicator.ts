@@ -3,7 +3,6 @@ import type { PreservedWorktreeRecord, ProviderId } from '../../shared/types.js'
 import {
   onChange as onMergeChange,
   getInFlight,
-  hasInFlight,
   type InFlightMerge,
 } from '../worktree-merge-tracker.js';
 import { getStatus as getSessionStatus } from '../session-activity.js';
@@ -73,6 +72,7 @@ let offSessionAdded: (() => void) | null = null;
 let offSessionRemoved: (() => void) | null = null;
 let offSessionChanged: (() => void) | null = null;
 let offRecentlyClosedChanged: (() => void) | null = null;
+let offProjectChanged: (() => void) | null = null;
 
 function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
   const span = document.createElement('span');
@@ -81,8 +81,37 @@ function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
   return span;
 }
 
+/**
+ * The indicator scopes every group (in-flight, preserved, pending) to the
+ * currently-active project so switching projects switches the dropdown.
+ * When no project is active, nothing is surfaced.
+ */
+function getActiveProjectId(): string | null {
+  return appState.activeProjectId ?? null;
+}
+
 function getPreserved(): PreservedWorktreeRecord[] {
-  return appState.getPreservedWorktrees();
+  const activeId = getActiveProjectId();
+  if (!activeId) return [];
+  return appState.getPreservedWorktrees().filter(r => r.projectId === activeId);
+}
+
+/**
+ * Returns true if a given sessionId belongs to the active project — either
+ * as a live session or as a snapshot in recentlyClosedTabs. Used to filter
+ * in-flight merges, whose tracker entries don't carry a projectId.
+ */
+function sessionInActiveProject(sessionId: string): boolean {
+  const activeId = getActiveProjectId();
+  if (!activeId) return false;
+  const project = (appState.projects ?? []).find(p => p.id === activeId);
+  if (!project) return false;
+  if (project.sessions.some(s => s.id === sessionId)) return true;
+  return (project.recentlyClosedTabs ?? []).some(e => e.session.id === sessionId);
+}
+
+function getScopedInFlight(): ReturnType<typeof getInFlight> {
+  return getInFlight().filter(e => sessionInActiveProject(e.sessionId));
 }
 
 /**
@@ -92,12 +121,17 @@ function getPreserved(): PreservedWorktreeRecord[] {
  * Preserved/In-flight so rows don't double up.
  */
 function getPending(): PendingMergeEntry[] {
+  const activeId = getActiveProjectId();
+  if (!activeId) return [];
+  // Use the global preserved + in-flight sets for dedupe (a session can
+  // only be in one project anyway). Scoping happens implicitly via the
+  // active-project filter on the iteration below.
   const inFlightIds = new Set(getInFlight().map(e => e.sessionId));
-  const preservedIds = new Set(getPreserved().map(r => r.sessionId));
+  const preservedIds = new Set(appState.getPreservedWorktrees().map(r => r.sessionId));
   const out: PendingMergeEntry[] = [];
 
   // Defensive: tests may mock appState without a projects array.
-  const projects = appState.projects ?? [];
+  const projects = (appState.projects ?? []).filter(p => p.id === activeId);
   for (const project of projects) {
     for (const session of project.sessions) {
       if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) continue;
@@ -195,7 +229,7 @@ function closeDropdown(): void {
 function renderIndicator(): void {
   if (!indicatorEl) return;
 
-  const inFlight = getInFlight();
+  const inFlight = getScopedInFlight();
   const preserved = getPreserved();
   const pending = getPending();
 
@@ -454,7 +488,7 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
 function populateDropdown(el: HTMLElement): void {
   el.replaceChildren();
 
-  const inFlight = getInFlight();
+  const inFlight = getScopedInFlight();
   const preserved = getPreserved();
   const pending = getPending();
 
@@ -537,7 +571,7 @@ function onIndicatorClick(e: MouseEvent): void {
   e.stopPropagation();
   if (dropdownEl) {
     closeDropdown();
-  } else if (hasInFlight() || getPreserved().length > 0 || getPending().length > 0) {
+  } else if (getScopedInFlight().length > 0 || getPreserved().length > 0 || getPending().length > 0) {
     openDropdown();
   }
 }
@@ -573,6 +607,9 @@ export function initWorktreeMergeIndicator(): void {
   offSessionRemoved = appState.on('session-removed', renderIndicator);
   offSessionChanged = appState.on('session-changed', renderIndicator);
   offRecentlyClosedChanged = appState.on('recently-closed-changed', renderIndicator);
+  // Indicator is scoped to the active project — re-render when the user
+  // switches so both the glyph state and dropdown contents swap over.
+  offProjectChanged = appState.on('project-changed', renderIndicator);
   renderIndicator();
 }
 
@@ -587,6 +624,7 @@ export function _resetForTesting(): void {
     offSessionRemoved,
     offSessionChanged,
     offRecentlyClosedChanged,
+    offProjectChanged,
   ];
   for (const off of offs) if (off) off();
   offMergeChange = null;
@@ -596,6 +634,7 @@ export function _resetForTesting(): void {
   offSessionRemoved = null;
   offSessionChanged = null;
   offRecentlyClosedChanged = null;
+  offProjectChanged = null;
   if (indicatorEl) {
     indicatorEl.remove();
     indicatorEl = null;

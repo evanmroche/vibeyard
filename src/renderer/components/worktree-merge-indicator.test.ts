@@ -20,6 +20,12 @@ const mocks = vi.hoisted(() => {
     handlers,
     preserved,
     appState: {
+      // The indicator scopes all groups to the active project. The test
+      // matches the projectId used by preservedRecord() below so every
+      // mock record falls inside the scope. Both fields are mutable so
+      // the project-switch test can flip them at runtime.
+      activeProjectId: 'p1' as string | null,
+      projects: [{ id: 'p1', sessions: [] as Array<{ id: string }>, recentlyClosedTabs: [] as Array<{ session: { id: string } }> }],
       on: vi.fn((event: string, handler: () => void) => {
         (handlers[event] ||= []).push(handler);
         return () => {
@@ -117,6 +123,11 @@ function emit(event: string): void {
 beforeEach(() => {
   for (const key of Object.keys(mocks.handlers)) delete mocks.handlers[key];
   mocks.preserved.length = 0;
+  // Tests may reassign these to exercise project-switch behavior; reset
+  // to the canonical "p1 is active with one empty project" baseline so
+  // the default preservedRecord() projectId matches the active project.
+  mocks.appState.activeProjectId = 'p1';
+  mocks.appState.projects = [{ id: 'p1', sessions: [], recentlyClosedTabs: [] }];
   mocks.appState.on.mockClear();
   mocks.appState.getPreservedWorktrees.mockClear();
   mocks.merge.onChange.mockClear();
@@ -163,6 +174,23 @@ describe('initWorktreeMergeIndicator subscriptions', () => {
 
     mocks.preserved.push(preservedRecord());
     emit('preserved-worktrees-changed');
+
+    expect(mocks.appState.getPreservedWorktrees.mock.calls.length)
+      .toBeGreaterThan(callsAfterInit);
+  });
+
+  it('subscribes to project-changed so it re-renders on project switch', () => {
+    initWorktreeMergeIndicator();
+    expect(mocks.handlers['project-changed']?.length).toBe(1);
+
+    // Flipping the active project and firing project-changed should wake
+    // the indicator up, which re-reads preserved worktrees.
+    const callsAfterInit = mocks.appState.getPreservedWorktrees.mock.calls.length;
+    mocks.appState.activeProjectId = 'p2';
+    mocks.appState.projects = [
+      { id: 'p2', sessions: [], recentlyClosedTabs: [] },
+    ];
+    emit('project-changed');
 
     expect(mocks.appState.getPreservedWorktrees.mock.calls.length)
       .toBeGreaterThan(callsAfterInit);
