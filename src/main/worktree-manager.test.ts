@@ -8,11 +8,13 @@ vi.mock('child_process', () => ({
 vi.mock('fs', () => ({
   existsSync: vi.fn(),
   statSync: vi.fn(),
+  lstatSync: vi.fn(),
   readFileSync: vi.fn(),
   writeFileSync: vi.fn(),
   mkdirSync: vi.fn(),
   readdirSync: vi.fn(),
   copyFileSync: vi.fn(),
+  symlinkSync: vi.fn(),
   constants: { COPYFILE_EXCL: 1 },
 }));
 
@@ -69,6 +71,9 @@ beforeEach(() => {
   mockFs.mkdirSync.mockReturnValue(undefined);
   mockFs.readdirSync.mockReturnValue([] as any);
   mockFs.copyFileSync.mockReturnValue(undefined);
+  mockFs.symlinkSync.mockReturnValue(undefined);
+  // Default: destinations don't exist (lstat returns undefined with throwIfNoEntry: false)
+  mockFs.lstatSync.mockReturnValue(undefined as unknown as fs.Stats);
 });
 
 describe('createSessionWorktree', () => {
@@ -283,6 +288,159 @@ describe('createSessionWorktree', () => {
     const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
     expect(result).not.toBeNull();
     expect(mockFs.copyFileSync).not.toHaveBeenCalled();
+  });
+});
+
+describe('createSessionWorktree · linkNodeModules', () => {
+  const wt = '/repo/.vibeyard-worktrees/abcdef1234';
+  const src = '/repo/node_modules';
+  const dest = `${wt}/node_modules`;
+
+  function existsMock(p: fs.PathLike): boolean {
+    const s = String(p);
+    if (s.endsWith('/.git')) return true;
+    if (s.endsWith('/info')) return true;
+    return false;
+  }
+
+  function statMock(nodeModulesIsDir: boolean, srcMissing = false): (p: fs.PathLike) => fs.Stats {
+    return (p) => {
+      const s = String(p);
+      if (s === src) {
+        if (srcMissing) {
+          const err = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+          throw err;
+        }
+        return { isDirectory: () => nodeModulesIsDir, isFile: () => !nodeModulesIsDir } as unknown as fs.Stats;
+      }
+      return { isDirectory: () => true, isFile: () => false } as unknown as fs.Stats;
+    };
+  }
+
+  /** Control whether `lstatSync(dest, { throwIfNoEntry: false })` returns a stat or undefined. */
+  function lstatMock(destPresent: boolean): (p: fs.PathLike) => fs.Stats | undefined {
+    return (p) => {
+      if (String(p) === dest) {
+        return destPresent
+          ? ({ isSymbolicLink: () => true } as unknown as fs.Stats)
+          : undefined;
+      }
+      return undefined;
+    };
+  }
+
+  it('creates a symlink when source exists and is gitignored', async () => {
+    queueResponse(null, '');           // rev-parse
+    queueResponse(null, 'main\n');     // symbolic-ref
+    queueResponse(null, '');           // worktree add
+    queueResponse(null, '');           // check-ignore (exit 0 — ignored)
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).toHaveBeenCalledTimes(1);
+    expect(mockFs.symlinkSync).toHaveBeenCalledWith(src, dest, 'dir');
+
+    const checkIgnoreCall = calls.find(c => c.args[0] === 'check-ignore');
+    expect(checkIgnoreCall).toBeDefined();
+    expect(checkIgnoreCall!.cwd).toBe(wt);
+    expect(checkIgnoreCall!.args).toEqual(['check-ignore', '-q', 'node_modules']);
+  });
+
+  it('skips when source node_modules does not exist', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true, true));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).not.toHaveBeenCalled();
+    const checkIgnoreCall = calls.find(c => c.args[0] === 'check-ignore');
+    expect(checkIgnoreCall).toBeUndefined();
+  });
+
+  it('skips when source is not a directory', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(false));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).not.toHaveBeenCalled();
+  });
+
+  it('skips when destination already exists (including a dangling symlink)', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true));
+    mockFs.lstatSync.mockImplementation(lstatMock(true) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).not.toHaveBeenCalled();
+    const checkIgnoreCall = calls.find(c => c.args[0] === 'check-ignore');
+    expect(checkIgnoreCall).toBeUndefined();
+  });
+
+  it('skips when path is not gitignored', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    queueResponse(fail('not ignored'), ''); // check-ignore exit 1
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).not.toHaveBeenCalled();
+  });
+
+  it('is skipped entirely when options.linkNodeModules is false', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test', { linkNodeModules: false });
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).not.toHaveBeenCalled();
+    const checkIgnoreCall = calls.find(c => c.args[0] === 'check-ignore');
+    expect(checkIgnoreCall).toBeUndefined();
+  });
+
+  it('still returns the worktree record when symlinkSync throws', async () => {
+    queueResponse(null, '');
+    queueResponse(null, 'main\n');
+    queueResponse(null, '');
+    queueResponse(null, ''); // check-ignore OK
+
+    mockFs.existsSync.mockImplementation(existsMock);
+    mockFs.statSync.mockImplementation(statMock(true));
+    mockFs.lstatSync.mockImplementation(lstatMock(false) as typeof fs.lstatSync);
+    mockFs.symlinkSync.mockImplementation(() => { throw new Error('EACCES'); });
+
+    const result = await createSessionWorktree('/repo', 'abcdef1234', 'test');
+    expect(result).not.toBeNull();
+    expect(mockFs.symlinkSync).toHaveBeenCalledTimes(1);
   });
 });
 
