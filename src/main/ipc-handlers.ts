@@ -13,6 +13,8 @@ import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, g
 import { syncRepo } from './git-sync';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
+import { readLog, writeLog } from './merge-conflict-log-store';
+import { markAbandoned } from '../shared/merge-conflict-log';
 import { getWorktreeDiff } from './worktree-diff';
 import { generateWorktreeDescription, cancelGeneration } from './worktree-description';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
@@ -415,7 +417,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false, sessionId: string = '', parentPreservedSessionId?: string) =>
-    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning, sessionId, parentPreservedSessionId)
+    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning, { sessionId, parentPreservedSessionId })
   );
 
   ipcMain.handle('worktree:isEmpty', async (_event, projectPath: string, worktreePath: string, baseBranch: string) => {
@@ -426,8 +428,6 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('mergeLog:markAbandoned', async (_event, projectPath: string, sessionId: string) => {
     try {
-      const { readLog, writeLog } = await import('./merge-conflict-log-store');
-      const { markAbandoned } = await import('../shared/merge-conflict-log');
       writeLog(
         projectPath,
         markAbandoned(readLog(projectPath), sessionId, new Date().toISOString()),

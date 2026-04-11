@@ -199,8 +199,7 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
           session.name,
           session.providerId ?? 'claude',
           false,
-          session.id,
-          parent?.sessionId,
+          { sessionId: session.id, parentPreservedSessionId: parent?.sessionId },
         );
         if (result.status === 'merged' || result.status === 'skipped') {
           console.info(`[worktree] ${session.name}: ${result.reason}`);
@@ -244,8 +243,7 @@ async function closeAllSessionWorktreesOnQuit(): Promise<void> {
           project.path, s.worktreePath, s.worktreeBranch,
           s.worktreeBaseBranch, s.name, s.providerId ?? 'claude',
           false,
-          entry.session.id,
-          undefined,
+          { sessionId: entry.session.id },
         );
         if (result.status === 'preserved') {
           console.warn(`[worktree] closed-tab ${s.name}: preserved — ${result.reason}`);

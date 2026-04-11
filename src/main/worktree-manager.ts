@@ -5,10 +5,19 @@ import { getProvider } from './providers/registry';
 import { getGitFiles } from './git-status';
 import { readDirSafe, fileExists, dirExists } from './fs-utils';
 import { runGit, type GitRun } from './git-runner';
+import {
+  installWorktreeSymlink,
+  readLog,
+  recordConflict,
+  recordResolution,
+  summarizeResolution,
+} from './merge-conflict-log-store';
+import { loadState } from './store';
 
 export type { WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
-export { runGit, resolveAllowedWorktreePath } from './git-runner';
+export { runGit, resolveAllowedWorktreePath, ensureExcludeEntry } from './git-runner';
 export type { GitRun } from './git-runner';
+import { ensureExcludeEntry } from './git-runner';
 
 /**
  * Best-effort version of runGit — never throws, returns null on failure.
@@ -130,51 +139,6 @@ function slugify(input: string): string {
 }
 
 /**
- * Ensure `.git/info/exclude` contains an entry for the worktree container.
- * Handles both a regular `.git` directory and a `.git` file (gitlink, used by
- * submodules and worktrees). Non-fatal: if the exclude file is unreachable,
- * just skips the update.
- */
-export function ensureExcludeEntry(projectPath: string, entry: string): void {
-  const dotGit = path.join(projectPath, '.git');
-  let gitDir: string;
-  try {
-    const stat = fs.statSync(dotGit);
-    if (stat.isDirectory()) {
-      gitDir = dotGit;
-    } else if (stat.isFile()) {
-      const content = fs.readFileSync(dotGit, 'utf-8');
-      const match = content.match(/^gitdir:\s*(.+)$/m);
-      if (!match) return;
-      const resolved = match[1].trim();
-      gitDir = path.isAbsolute(resolved) ? resolved : path.resolve(projectPath, resolved);
-    } else {
-      return;
-    }
-  } catch {
-    return;
-  }
-
-  const infoDir = path.join(gitDir, 'info');
-  const excludeFile = path.join(infoDir, 'exclude');
-  try {
-    if (!fs.existsSync(infoDir)) fs.mkdirSync(infoDir, { recursive: true });
-    let current = '';
-    if (fs.existsSync(excludeFile)) {
-      current = fs.readFileSync(excludeFile, 'utf-8');
-      const lines = current.split(/\r?\n/).map(l => l.trim());
-      if (lines.includes(entry) || lines.includes(entry.replace(/\/$/, ''))) {
-        return;
-      }
-    }
-    const needsNewline = current.length > 0 && !current.endsWith('\n');
-    fs.writeFileSync(excludeFile, current + (needsNewline ? '\n' : '') + entry + '\n', 'utf-8');
-  } catch {
-    // Non-fatal
-  }
-}
-
-/**
  * Best-effort: symlink `node_modules` from the project root into the worktree
  * so the session can immediately run `npm test` / `npm run build` without
  * reinstalling deps. Creates an absolute symlink. Only runs when:
@@ -292,14 +256,7 @@ export async function createSessionWorktree(
     await linkNodeModules(projectPath, worktreePath);
   }
 
-  // 8. Best-effort: install the merge-conflict-log symlink so Fix-session
-  // agents see recent conflict history when resolving new merges.
-  try {
-    const { installWorktreeSymlink } = await import('./merge-conflict-log-store');
-    installWorktreeSymlink(projectPath, worktreePath);
-  } catch (err) {
-    console.warn('[merge-log] symlink install failed:', err);
-  }
+  installWorktreeSymlink(projectPath, worktreePath);
 
   return { worktreePath, branchName, baseBranch };
 }
@@ -345,6 +302,11 @@ export async function isWorktreeEmpty(
  * is preserved untouched (see the inline comment at the guard below for why
  * auto-committing on top of unmerged entries is unsafe).
  */
+export interface CloseSessionWorktreeOptions {
+  sessionId: string;
+  parentPreservedSessionId?: string;
+}
+
 export async function closeSessionWorktree(
   projectPath: string,
   worktreePath: string,
@@ -353,9 +315,9 @@ export async function closeSessionWorktree(
   sessionName: string,
   providerId: ProviderId = 'claude',
   agentWasRunning = false,
-  sessionId: string = '',
-  parentPreservedSessionId?: string,
+  opts: CloseSessionWorktreeOptions = { sessionId: '' },
 ): Promise<WorktreeCloseResult> {
+  const { sessionId, parentPreservedSessionId } = opts;
   // 1. Worktree gone? Clean up any orphan branch and skip.
   if (!fs.existsSync(worktreePath)) {
     await tryGit(projectPath, ['branch', '-D', branchName]);
@@ -500,18 +462,15 @@ export async function closeSessionWorktree(
     if (sessionId) {
       try {
         const files = await getConflictFiles(worktreePath);
-        const { readLog, writeLog } = await import('./merge-conflict-log-store');
-        const { appendEntry } = await import('../shared/merge-conflict-log');
-        const entry = {
+        recordConflict(projectPath, {
           id: sessionId,
           branch: branchName,
           base: baseBranch,
           sessionName,
           detectedAt: new Date().toISOString(),
           files,
-          status: 'unresolved' as const,
-        };
-        writeLog(projectPath, appendEntry(readLog(projectPath), entry));
+          status: 'unresolved',
+        });
       } catch (err) {
         console.warn('[merge-log] failed to record conflict:', err);
       }
@@ -665,23 +624,16 @@ export async function closeSessionWorktree(
     }
   }
 
-  // 6. Record merge-log resolution (only when closing a Fix session).
   if (parentPreservedSessionId) {
     try {
-      const { readLog, writeLog, summarizeResolution } = await import(
-        './merge-conflict-log-store'
-      );
-      const { markResolved } = await import('../shared/merge-conflict-log');
-      const { loadState } = await import('./store');
-      const existing = readLog(projectPath);
-      const entry = existing.find(e => e.id === parentPreservedSessionId);
+      const entry = readLog(projectPath).find(e => e.id === parentPreservedSessionId);
       if (entry) {
         let mergeCommit = '';
         try {
           const { stdout } = await runGit(projectPath, ['rev-parse', baseBranch]);
           mergeCommit = stdout.trim();
         } catch {
-          // ignore
+          /* ignore */
         }
         const aiEnabled =
           loadState().preferences?.worktreeAiDescription !== false;
@@ -692,21 +644,17 @@ export async function closeSessionWorktree(
           conflictFiles: entry.files,
           aiEnabled,
         });
-        writeLog(
-          projectPath,
-          markResolved(existing, parentPreservedSessionId, {
-            resolvedAt: new Date().toISOString(),
-            resolution,
-            mergeCommit: mergeCommit || undefined,
-          }),
-        );
+        recordResolution(projectPath, parentPreservedSessionId, {
+          resolvedAt: new Date().toISOString(),
+          resolution,
+          mergeCommit: mergeCommit || undefined,
+        });
       }
     } catch (err) {
       console.warn('[merge-log] failed to record resolution:', err);
     }
   }
 
-  // 7. Prune worktree and branch
   relocateProviderSessionFiles(providerId, worktreePath, projectPath);
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);

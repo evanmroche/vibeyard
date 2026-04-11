@@ -2,14 +2,17 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   MergeConflictLogEntry,
+  appendEntry,
+  markResolved,
   renderMarkdown,
 } from '../shared/merge-conflict-log';
+import { runGit, ensureExcludeEntry } from './git-runner';
 import type { CliProvider } from './providers/provider';
 
 const LOG_DIR = '.vibeyard';
 const JSONL_FILE = 'merge-log.jsonl';
 const MD_FILE = 'merge-log.md';
-const EXCLUDE_LINE = '.vibeyard/';
+const EXCLUDE_ENTRY = '.vibeyard/';
 const WORKTREE_LINK_NAME = '.vibeyard-merge-log.md';
 
 const MAX_SUMMARY_CHARS = 400;
@@ -28,29 +31,10 @@ function mdPath(projectPath: string): string {
   return path.join(logDir(projectPath), MD_FILE);
 }
 
-function addLineToExcludeOnce(excludePath: string, line: string): void {
-  try {
-    if (!fs.existsSync(excludePath)) return;
-    const current = fs.readFileSync(excludePath, 'utf8');
-    const lines = current.split('\n');
-    if (lines.includes(line)) return;
-    const next =
-      current.endsWith('\n') || current.length === 0
-        ? current + line + '\n'
-        : current + '\n' + line + '\n';
-    fs.writeFileSync(excludePath, next);
-  } catch (err) {
-    console.warn('[merge-log] failed to update exclude file:', err);
-  }
-}
-
 export function ensureLogDir(projectPath: string): void {
   try {
     fs.mkdirSync(logDir(projectPath), { recursive: true });
-    addLineToExcludeOnce(
-      path.join(projectPath, '.git', 'info', 'exclude'),
-      EXCLUDE_LINE,
-    );
+    ensureExcludeEntry(projectPath, EXCLUDE_ENTRY);
   } catch (err) {
     console.warn('[merge-log] ensureLogDir failed:', err);
   }
@@ -73,7 +57,7 @@ export function readLog(projectPath: string): MergeConflictLogEntry[] {
           out.push(parsed);
         }
       } catch {
-        // skip malformed line
+        /* skip */
       }
     }
     return out;
@@ -104,6 +88,21 @@ export function writeLog(
   }
 }
 
+export function recordConflict(
+  projectPath: string,
+  entry: MergeConflictLogEntry,
+): void {
+  writeLog(projectPath, appendEntry(readLog(projectPath), entry));
+}
+
+export function recordResolution(
+  projectPath: string,
+  id: string,
+  patch: { resolvedAt: string; resolution: string; mergeCommit?: string },
+): void {
+  writeLog(projectPath, markResolved(readLog(projectPath), id, patch));
+}
+
 export function installWorktreeSymlink(
   projectPath: string,
   worktreePath: string,
@@ -111,8 +110,10 @@ export function installWorktreeSymlink(
   try {
     ensureLogDir(projectPath);
     const target = mdPath(projectPath);
-    if (!fs.existsSync(target)) {
-      writeLog(projectPath, readLog(projectPath));
+    try {
+      fs.writeFileSync(target, renderMarkdown([]), { flag: 'wx' });
+    } catch {
+      /* already exists */
     }
     const linkPath = path.join(worktreePath, WORKTREE_LINK_NAME);
     let existingLinkOk = false;
@@ -122,20 +123,17 @@ export function installWorktreeSymlink(
         existingLinkOk = fs.readlinkSync(linkPath) === target;
       }
     } catch {
-      // missing — fine
+      /* missing */
     }
     if (!existingLinkOk) {
       try {
         fs.rmSync(linkPath, { force: true });
       } catch {
-        // ignore
+        /* ignore */
       }
       fs.symlinkSync(target, linkPath);
     }
-    addLineToExcludeOnce(
-      path.join(worktreePath, '.git', 'info', 'exclude'),
-      WORKTREE_LINK_NAME,
-    );
+    ensureExcludeEntry(worktreePath, WORKTREE_LINK_NAME);
   } catch (err) {
     console.warn('[merge-log] installWorktreeSymlink failed:', err);
   }
@@ -147,11 +145,6 @@ export interface SummarizeResolutionOptions {
   mergeCommit: string;
   conflictFiles: string[];
   aiEnabled: boolean;
-  /** Injectable for tests; defaults to the runGit exported from worktree-manager. */
-  runGit?: (
-    cwd: string,
-    args: string[],
-  ) => Promise<{ stdout: string; stderr: string }>;
 }
 
 function fallback(files: string[]): string {
@@ -171,30 +164,26 @@ export async function summarizeResolution(
   if (!provider.runHeadlessQuery) return fallback(conflictFiles);
 
   try {
-    const runGit =
-      opts.runGit ?? (await import('./worktree-manager')).runGit;
-    let stat = '';
-    let diff = '';
-    try {
-      const r = await runGit(projectPath, ['show', '--stat', mergeCommit]);
-      stat = truncate(r.stdout, MAX_DIFF_BYTES / 2);
-    } catch {
-      // ignore
-    }
-    if (conflictFiles.length > 0) {
-      try {
-        const r = await runGit(projectPath, [
-          'diff',
-          `${mergeCommit}^`,
-          mergeCommit,
-          '--',
-          ...conflictFiles,
-        ]);
-        diff = truncate(r.stdout, MAX_DIFF_BYTES / 2);
-      } catch {
-        // ignore
-      }
-    }
+    const statPromise = runGit(projectPath, [
+      'show',
+      '--stat',
+      mergeCommit,
+    ]).catch(() => ({ stdout: '', stderr: '' }));
+    const diffPromise =
+      conflictFiles.length > 0
+        ? runGit(projectPath, [
+            'diff',
+            `${mergeCommit}^`,
+            mergeCommit,
+            '--',
+            ...conflictFiles,
+          ]).catch(() => ({ stdout: '', stderr: '' }))
+        : Promise.resolve({ stdout: '', stderr: '' });
+
+    const [statResult, diffResult] = await Promise.all([statPromise, diffPromise]);
+    const stat = truncate(statResult.stdout, MAX_DIFF_BYTES / 2);
+    const diff = truncate(diffResult.stdout, MAX_DIFF_BYTES / 2);
+
     const prompt = [
       'You are summarizing how a git merge conflict was resolved. In 2 sentences max, explain the strategy used (which side won, what was combined, any non-obvious decisions). Do not quote code.',
       '',

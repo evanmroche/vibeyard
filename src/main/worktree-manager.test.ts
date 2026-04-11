@@ -29,6 +29,8 @@ vi.mock('./merge-conflict-log-store', () => ({
   readLog: vi.fn(() => []),
   writeLog: vi.fn(),
   ensureLogDir: vi.fn(),
+  recordConflict: vi.fn(),
+  recordResolution: vi.fn(),
   summarizeResolution: vi.fn(async () => 'stub'),
 }));
 
