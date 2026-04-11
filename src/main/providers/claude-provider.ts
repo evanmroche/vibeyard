@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFile } from 'child_process';
 import type { BrowserWindow } from 'electron';
 import type { CliProvider } from './provider';
 import type { CliProviderMeta, ProviderConfig, SettingsValidationResult } from '../../shared/types';
@@ -224,6 +225,42 @@ export class ClaudeProvider implements CliProvider {
     } catch (err) {
       console.warn('[claude-provider] installWorktreeGuardrails failed:', err);
     }
+  }
+
+  /**
+   * Runs `claude -p "<prompt>"` in `cwd` and returns the trimmed stdout.
+   * Used to synthesize worktree summary labels using the user's existing
+   * Claude auth — no extra config needed.
+   *
+   * Swallows all errors. Returns `null` on non-zero exit, timeout, empty
+   * output, or any spawn failure so callers (background summarizers) can
+   * fall back to the existing session name without surfacing noise.
+   */
+  runHeadlessQuery(prompt: string, cwd: string, opts?: { timeoutMs?: number }): Promise<string | null> {
+    const timeoutMs = opts?.timeoutMs ?? 20_000;
+    return new Promise<string | null>((resolve) => {
+      let binary: string;
+      try {
+        binary = this.resolveBinaryPath();
+      } catch {
+        resolve(null);
+        return;
+      }
+      const env = this.buildEnv('headless', process.env as Record<string, string>);
+      execFile(
+        binary,
+        ['-p', prompt],
+        { cwd, env, timeout: timeoutMs, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            resolve(null);
+            return;
+          }
+          const trimmed = (stdout ?? '').toString().trim();
+          resolve(trimmed.length > 0 ? trimmed : null);
+        },
+      );
+    });
   }
 
   parseCostFromOutput(rawText: string): { totalCostUsd: number } | null {

@@ -87,6 +87,14 @@ describe('buildConflictFixPrompt', () => {
     expect(prompt).toContain('git status');
     expect(prompt).toContain('commit');
   });
+
+  it('instructs the agent to try the merge before falling back to manual resolution', () => {
+    const prompt = buildConflictFixPrompt(fixRecord());
+    // The prompt must tell Claude to attempt `git merge <base>` first and
+    // only resolve conflicts if that attempt still produces them.
+    expect(prompt).toContain('git merge --no-edit main');
+    expect(/only if conflicts remain/i.test(prompt)).toBe(true);
+  });
 });
 
 describe('launchConflictFix', () => {

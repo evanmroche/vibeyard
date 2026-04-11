@@ -14,6 +14,7 @@ import { openInspector, isInspectorOpen, getInspectedSessionId, closeInspector }
 import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAvailabilitySnapshot, getProviderCapabilities } from '../provider-availability.js';
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
+import { getDisplayName } from '../../shared/session-display.js';
 
 /**
  * Given a pointer event target inside the tab list, returns the session id
@@ -176,7 +177,7 @@ function startRename(tab: HTMLElement, project: ProjectRecord, session: SessionR
 
   const input = document.createElement('input');
   input.maxLength = MAX_SESSION_NAME_LENGTH;
-  input.value = session.name;
+  input.value = getDisplayName(session);
   nameSpan.textContent = '';
   nameSpan.appendChild(input);
   input.select();
@@ -187,7 +188,7 @@ function startRename(tab: HTMLElement, project: ProjectRecord, session: SessionR
     committed = true;
     const newName = input.value.trim();
     input.remove();
-    if (newName && newName !== session.name) {
+    if (newName && newName !== getDisplayName(session)) {
       appState.renameSession(project.id, session.id, newName, true);
     } else {
       render();
@@ -407,7 +408,7 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
       projectId: project.id,
       projectPath: project.path,
       sessionId: session.id,
-      sessionName: session.name,
+      sessionName: getDisplayName(session),
       providerId: session.providerId ?? 'claude',
       worktreePath: session.worktreePath,
       worktreeBranch: session.worktreeBranch,
@@ -479,7 +480,8 @@ function render(): void {
     tab.className = 'tab-item' + (isActive ? ' active' : '') + (unread ? ' unread' : '') + (sharing ? ' tab-sharing' : '') + (isRemoteTab ? ' tab-remote' : '');
     tab.dataset.sessionId = session.id;
     tab.draggable = true;
-    tab.title = isDiff ? `Diff: ${session.diffFilePath || session.name}` : isMcp ? `MCP Inspector` : isFileReader ? `File: ${session.fileReaderPath || session.name}` : isRemoteTab ? `Remote: ${session.remoteHostName || session.name}` : isBrowserTab ? `Browser: ${session.browserTabUrl || 'New Tab'}` : buildTooltip(getStatus(session.id), session.cliSessionId);
+    const displayName = getDisplayName(session);
+    tab.title = isDiff ? `Diff: ${session.diffFilePath || displayName}` : isMcp ? `MCP Inspector` : isFileReader ? `File: ${session.fileReaderPath || displayName}` : isRemoteTab ? `Remote: ${session.remoteHostName || displayName}` : isBrowserTab ? `Browser: ${session.browserTabUrl || 'New Tab'}` : buildTooltip(getStatus(session.id), session.cliSessionId);
     const providerId = session.providerId || 'claude';
     const providerIcon = hasMultipleAvailableProviders() ? `<img class="tab-provider-icon" src="assets/providers/${providerId}.png" alt="${providerId}" onerror="this.style.display='none'"> ` : '';
     const namePrefix = isDiff ? '<span class="tab-diff-badge">DIFF</span> ' : isMcp ? '<span class="tab-mcp-badge">MCP</span> ' : isFileReader ? '<span class="tab-file-badge">FILE</span> ' : isRemoteTab ? '<span class="tab-remote-badge">P2P</span> ' : isBrowserTab ? '<span class="tab-browser-badge">WEB</span> ' : !isSpecial ? providerIcon : '';
@@ -491,7 +493,7 @@ function render(): void {
       : '';
     tab.innerHTML = `
       ${statusDot}
-      <span class="tab-name">${namePrefix}${esc(session.name)}</span>
+      <span class="tab-name">${namePrefix}${esc(displayName)}</span>
       ${shareIndicator}
       ${devServerBadge}
       <span class="tab-close" title="Close session">&times;</span>

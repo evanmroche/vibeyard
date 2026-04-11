@@ -783,6 +783,68 @@ describe('renameSession()', () => {
     appState.renameSession(project.id, session.id, longName);
     expect(appState.activeSession!.name).toBe('A'.repeat(MAX_SESSION_NAME_LENGTH));
   });
+
+  it('clears derivedName and locks future auto-renames on manual rename', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Old')!;
+    // Simulate a prior auto-generated name.
+    appState.applyDerivedName(session.id, 'Refactor everything', '2026-04-11T00:00:00Z');
+    expect(appState.activeSession!.derivedName).toBe('Refactor everything');
+
+    appState.renameSession(project.id, session.id, 'My choice', true);
+    expect(appState.activeSession!.derivedName).toBeUndefined();
+    expect(appState.activeSession!.derivedNameUpdatedAt).toBeUndefined();
+    expect(appState.activeSession!.derivedNameLocked).toBe(true);
+
+    // A later auto-rename must be ignored for this session.
+    appState.applyDerivedName(session.id, 'Should not win', '2026-04-11T01:00:00Z');
+    expect(appState.activeSession!.derivedName).toBeUndefined();
+    expect(appState.activeSession!.name).toBe('My choice');
+  });
+
+  it('does not lock derivedName when rename is not user-initiated', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Old')!;
+    appState.applyDerivedName(session.id, 'Some title', '2026-04-11T00:00:00Z');
+    appState.renameSession(project.id, session.id, 'Programmatic');
+    expect(appState.activeSession!.derivedName).toBe('Some title');
+    expect(appState.activeSession!.derivedNameLocked).toBeUndefined();
+  });
+});
+
+describe('applyDerivedName()', () => {
+  it('sets derivedName + updatedAt', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Name')!;
+    appState.applyDerivedName(session.id, 'Ship the thing', '2026-04-11T00:00:00Z');
+    expect(appState.activeSession!.derivedName).toBe('Ship the thing');
+    expect(appState.activeSession!.derivedNameUpdatedAt).toBe('2026-04-11T00:00:00Z');
+  });
+
+  it('truncates oversized derivedName to MAX_SESSION_NAME_LENGTH', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Name')!;
+    const long = 'X'.repeat(MAX_SESSION_NAME_LENGTH + 40);
+    appState.applyDerivedName(session.id, long, '2026-04-11T00:00:00Z');
+    expect(appState.activeSession!.derivedName!.length).toBe(MAX_SESSION_NAME_LENGTH);
+  });
+
+  it('ignores empty / whitespace-only names', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Name')!;
+    appState.applyDerivedName(session.id, '   ', '2026-04-11T00:00:00Z');
+    expect(appState.activeSession!.derivedName).toBeUndefined();
+  });
+
+  it('is a no-op when the session is locked', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'Name')!;
+    appState.renameSession(project.id, session.id, 'Manual', true);
+    mockSave.mockClear();
+    appState.applyDerivedName(session.id, 'Auto', '2026-04-11T00:00:00Z');
+    expect(appState.activeSession!.derivedName).toBeUndefined();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
 });
 
 describe('toggleSplit() / toggleSwarm()', () => {
