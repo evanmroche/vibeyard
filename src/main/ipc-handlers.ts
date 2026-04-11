@@ -11,7 +11,7 @@ import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
 import { syncRepo } from './git-sync';
-import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
 import { getWorktreeDiff } from './worktree-diff';
 import { generateWorktreeDescription, cancelGeneration } from './worktree-description';
@@ -417,6 +417,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
     closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
   );
+
+  ipcMain.handle('worktree:isEmpty', async (_event, projectPath: string, worktreePath: string, baseBranch: string) => {
+    const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
+    if (!resolved) return false;
+    return isWorktreeEmpty(resolved, baseBranch);
+  });
 
   ipcMain.handle('worktree:rebaseSibling', (_event, worktreePath: string, branchName: string, baseBranch: string) =>
     rebaseSiblingWorktree(worktreePath, branchName, baseBranch)

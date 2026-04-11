@@ -14,6 +14,7 @@ import { getFileReaderInstance, getFileReaderTextSelector, showGoToLineBar } fro
 import { getFileViewerInstance } from './components/file-viewer.js';
 import { DomSearchBackend } from './components/dom-search-backend.js';
 import { toggleInspector } from './components/session-inspector.js';
+import { getBrowserTabInstance } from './components/browser-tab/instance.js';
 
 export function initKeybindings(): void {
   // Menu-based shortcuts (registered via Electron menu accelerators)
@@ -96,6 +97,13 @@ export function initKeybindings(): void {
   shortcutManager.registerHandler('reopen-closed-tab', () => {
     const project = appState.activeProject;
     if (project) appState.reopenClosedTab(project.id);
+  });
+  shortcutManager.registerHandler('reload-browser', () => {
+    const session = appState.activeSession;
+    if (session?.type !== 'browser-tab') return;
+    const instance = getBrowserTabInstance(session.id);
+    if (!instance) return;
+    try { instance.webview.reload(); } catch {}
   });
   shortcutManager.registerHandler('help', () => showHelpDialog());
 

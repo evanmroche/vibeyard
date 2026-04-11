@@ -235,6 +235,35 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         source: 'session-removed',
       });
     }
+  } else {
+    // Snapshotted sessions defer their merge. If there's nothing to merge,
+    // prune now so the snapshot doesn't linger in "Pending merge".
+    const project = appState.projects.find(p => p.id === payload.projectId);
+    const snapshot = project?.recentlyClosedTabs?.find(e => e.session.id === sessionId);
+    const s = snapshot?.session;
+    if (project && s?.worktreePath && s.worktreeBranch && s.worktreeBaseBranch) {
+      try {
+        const empty = await window.vibeyard.worktree.isEmpty(
+          project.path,
+          s.worktreePath,
+          s.worktreeBaseBranch,
+        );
+        if (empty) {
+          await window.vibeyard.worktree.close(
+            project.path,
+            s.worktreePath,
+            s.worktreeBranch,
+            s.worktreeBaseBranch,
+            s.name,
+            s.providerId ?? 'claude',
+            false,
+          );
+          appState.clearClosedTabWorktree(payload.projectId, sessionId);
+        }
+      } catch (err) {
+        console.warn('[worktree] empty-worktree cleanup failed:', err);
+      }
+    }
   }
 
   // Clean up worktrees from evicted recently-closed tab snapshots. Each

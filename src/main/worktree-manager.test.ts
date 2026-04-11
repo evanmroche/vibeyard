@@ -20,7 +20,7 @@ vi.mock('fs', () => ({
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
-import { createSessionWorktree, closeSessionWorktree, rebaseSiblingWorktree } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
 
 const mockExecFile = vi.mocked(execFile);
 const mockFs = vi.mocked(fs);
@@ -889,5 +889,42 @@ describe('rebaseSiblingWorktree', () => {
     const result = await rebaseSiblingWorktree(wt, 'vibeyard/abc', 'main');
     expect(result.status).toBe('failed');
     expect(result.reason).toContain('rebase conflicts');
+  });
+});
+
+describe('isWorktreeEmpty', () => {
+  const wt = '/proj/.vibeyard-worktrees/abc';
+
+  it('returns true when worktree is clean and zero commits ahead of base', async () => {
+    queueResponse(null, '');
+    queueResponse(null, '0\n');
+
+    const empty = await isWorktreeEmpty(wt, 'main');
+    expect(empty).toBe(true);
+    expect(calls[0].args.slice(0, 2)).toEqual(['status', '--porcelain']);
+    expect(calls[1].args).toEqual(['rev-list', '--count', 'main..HEAD']);
+  });
+
+  it('returns false when worktree has uncommitted changes', async () => {
+    queueResponse(null, ' M src/foo.ts\n');
+
+    const empty = await isWorktreeEmpty(wt, 'main');
+    expect(empty).toBe(false);
+    expect(calls.length).toBe(1);
+  });
+
+  it('returns false when worktree has commits ahead of base', async () => {
+    queueResponse(null, '');
+    queueResponse(null, '3\n');
+
+    const empty = await isWorktreeEmpty(wt, 'main');
+    expect(empty).toBe(false);
+  });
+
+  it('returns false when git fails (fail-safe)', async () => {
+    queueResponse(fail('git died'), '');
+
+    const empty = await isWorktreeEmpty(wt, 'main');
+    expect(empty).toBe(false);
   });
 });

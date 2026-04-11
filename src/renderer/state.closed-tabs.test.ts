@@ -500,3 +500,64 @@ describe('migrateLoadedState() — recentlyClosedTabs', () => {
     expect(appState.hasClosedTabs('p1')).toBe(false);
   });
 });
+
+// ─── clearClosedTabWorktree ──────────────────────────────────────────────────
+
+describe('clearClosedTabWorktree()', () => {
+  function snapshotWithWorktree() {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'S1')!;
+    const p = appState.projects.find((q) => q.id === project.id)!;
+    const s = p.sessions.find((q) => q.id === session.id)!;
+    s.worktreePath = '/proj/.vibeyard-worktrees/wt1';
+    s.worktreeBranch = 'vibeyard/s1-feature';
+    s.worktreeBaseBranch = 'main';
+    appState.removeSession(project.id, session.id);
+    return { projectId: project.id, sessionId: session.id, project: p };
+  }
+
+  it('strips worktree fields from the matching snapshot', () => {
+    const { projectId, sessionId, project } = snapshotWithWorktree();
+
+    appState.clearClosedTabWorktree(projectId, sessionId);
+
+    const entry = project.recentlyClosedTabs!.find((e) => e.session.id === sessionId)!;
+    expect(entry).toBeDefined();
+    expect(entry.session.worktreePath).toBeUndefined();
+    expect(entry.session.worktreeBranch).toBeUndefined();
+    expect(entry.session.worktreeBaseBranch).toBeUndefined();
+  });
+
+  it('emits recently-closed-changed', () => {
+    const { projectId, sessionId } = snapshotWithWorktree();
+    const cb = vi.fn();
+    appState.on('recently-closed-changed', cb);
+
+    appState.clearClosedTabWorktree(projectId, sessionId);
+
+    expect(cb).toHaveBeenCalledWith(projectId);
+  });
+
+  it('no-op when snapshot is missing', () => {
+    const project = addProject();
+    const cb = vi.fn();
+    appState.on('recently-closed-changed', cb);
+
+    appState.clearClosedTabWorktree(project.id, 'nonexistent');
+
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('no-op when snapshot already has no worktree fields', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'S1')!;
+    appState.removeSession(project.id, session.id); // no worktree fields
+
+    const cb = vi.fn();
+    appState.on('recently-closed-changed', cb);
+
+    appState.clearClosedTabWorktree(project.id, session.id);
+
+    expect(cb).not.toHaveBeenCalled();
+  });
+});

@@ -58,6 +58,7 @@ export const SHORTCUT_DEFAULTS: ShortcutDefault[] = [
   { id: 'find-in-terminal', label: 'Find', category: 'Search & Help', defaultKeys: 'CmdOrCtrl+F' },
   { id: 'goto-line', label: 'Go to Line', category: 'Search & Help', defaultKeys: 'CmdOrCtrl+L' },
   { id: 'reopen-closed-tab', label: 'Reopen Closed Tab', category: 'Sessions', defaultKeys: 'CmdOrCtrl+Shift+T' },
+  { id: 'reload-browser', label: 'Reload Browser Page', category: 'Panels', defaultKeys: 'CmdOrCtrl+R' },
   { id: 'help', label: 'Help', category: 'Search & Help', defaultKeys: 'F1' },
 ];
 
