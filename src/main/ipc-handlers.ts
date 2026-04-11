@@ -9,7 +9,8 @@ import type { McpServerConfig } from './claude-cli';
 import { loadState, saveState, findSessionWorktreeContext, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
-import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
+import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, gitCommit, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
+import { generateCommitMessage, cancelGeneration as cancelCommitMessageGeneration } from './commit-message-generator';
 import { syncRepo } from './git-sync';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
@@ -409,6 +410,20 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('git:discardFile', async (_event, projectPath: string, filePath: string, area: string) => {
     await gitDiscardFile(projectPath, filePath, area as GitFileEntry['area']);
     notifyGitChanged();
+  });
+
+  ipcMain.handle('git:commit', async (_event, projectPath: string, message: string) => {
+    const result = await gitCommit(projectPath, message);
+    notifyGitChanged();
+    return result;
+  });
+
+  ipcMain.handle('git:generateCommitMessage', (_event, projectPath: string, requestId: string) =>
+    generateCommitMessage({ cwd: projectPath, requestId })
+  );
+
+  ipcMain.handle('git:cancelGenerateCommitMessage', (_event, requestId: string) => {
+    cancelCommitMessageGeneration(requestId);
   });
 
   ipcMain.on('git:watchProject', (_event, projectPath: string) => {

@@ -13,6 +13,42 @@ let lastFilesKey = '';
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let activeContextMenu: HTMLElement | null = null;
 
+interface CommitFooterState {
+  message: string;
+  committing: boolean;
+  generating: boolean;
+  generateRequestId: string | null;
+  error: string | null;
+  success: string | null;
+}
+
+const commitStateByPath = new Map<string, CommitFooterState>();
+
+function getCommitState(gitPath: string): CommitFooterState {
+  let state = commitStateByPath.get(gitPath);
+  if (!state) {
+    state = {
+      message: '',
+      committing: false,
+      generating: false,
+      generateRequestId: null,
+      error: null,
+      success: null,
+    };
+    commitStateByPath.set(gitPath, state);
+  }
+  return state;
+}
+
+/** Capture whatever the user has typed into the live textarea before rebuild. */
+function syncDraftFromDOM(gitPath: string): void {
+  const ta = document.querySelector<HTMLTextAreaElement>('.git-commit-message');
+  if (ta) {
+    const state = getCommitState(gitPath);
+    state.message = ta.value;
+  }
+}
+
 function hideGitContextMenu(): void {
   if (activeContextMenu) {
     activeContextMenu.remove();
@@ -300,9 +336,19 @@ async function loadFiles(body: HTMLElement, gitPath: string): Promise<void> {
     return;
   }
 
+  // Preserve any in-progress commit-message draft before the DOM rebuild.
+  syncDraftFromDOM(gitPath);
+
   // Skip DOM rebuild if file list hasn't changed
   const filesKey = JSON.stringify(files);
-  if (filesKey === lastFilesKey) return;
+  if (filesKey === lastFilesKey) {
+    // Still refresh the commit footer's enabled state — the staged count
+    // might be the same but the footer's disabled-ness can change after a
+    // commit completes and drops it back to zero staged files.
+    const existingFooter = body.querySelector<HTMLElement>('.git-commit-footer');
+    if (existingFooter) updateCommitFooterChrome(existingFooter, gitPath, files);
+    return;
+  }
   lastFilesKey = filesKey;
 
   const fragment = document.createDocumentFragment();
@@ -383,6 +429,253 @@ async function loadFiles(body: HTMLElement, gitPath: string): Promise<void> {
 
   body.innerHTML = '';
   body.appendChild(fragment);
+
+  // Commit footer renders at the bottom of the body whenever there's at
+  // least one staged file — that's the only state where the Commit button
+  // has anything to do.
+  const stagedCount = files.filter(f => f.area === 'staged').length;
+  if (stagedCount > 0) {
+    const footer = buildCommitFooter(gitPath, stagedCount);
+    body.appendChild(footer);
+  } else {
+    // No staged files → clear transient footer state so the next staged
+    // commit starts fresh.
+    const state = commitStateByPath.get(gitPath);
+    if (state) {
+      state.error = null;
+      state.success = null;
+    }
+  }
+}
+
+function countStaged(files: GitFileEntry[]): number {
+  return files.filter(f => f.area === 'staged').length;
+}
+
+function buildCommitFooter(gitPath: string, stagedCount: number): HTMLElement {
+  const state = getCommitState(gitPath);
+
+  const footer = document.createElement('div');
+  footer.className = 'git-commit-footer';
+
+  const textarea = document.createElement('textarea');
+  textarea.className = 'git-commit-message';
+  textarea.rows = 2;
+  textarea.placeholder = 'Commit message\u2026';
+  textarea.value = state.message;
+  textarea.addEventListener('input', () => {
+    state.message = textarea.value;
+    commitBtn.disabled = !canCommit();
+    // Any edit clears the inline success/error so they don't stick around.
+    if (state.success || state.error) {
+      state.success = null;
+      state.error = null;
+      renderStatus();
+    }
+  });
+  textarea.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (canCommit()) commitBtn.click();
+    }
+  });
+
+  const actions = document.createElement('div');
+  actions.className = 'git-commit-actions';
+
+  const generateBtn = document.createElement('button');
+  generateBtn.className = 'git-commit-generate';
+  generateBtn.type = 'button';
+
+  const commitBtn = document.createElement('button');
+  commitBtn.className = 'modal-btn primary git-commit-btn';
+  commitBtn.type = 'button';
+
+  const status = document.createElement('div');
+  status.className = 'git-commit-status';
+
+  actions.appendChild(generateBtn);
+  actions.appendChild(commitBtn);
+
+  footer.appendChild(textarea);
+  footer.appendChild(actions);
+  footer.appendChild(status);
+
+  const canCommit = (): boolean => {
+    const liveTa = document.querySelector<HTMLTextAreaElement>('.git-commit-message') ?? textarea;
+    return !state.committing && !state.generating && liveTa.value.trim().length > 0;
+  };
+
+  const applyStatus = (el: HTMLElement): void => {
+    el.className = 'git-commit-status';
+    el.textContent = '';
+    if (state.error) {
+      el.classList.add('error');
+      el.textContent = state.error;
+    } else if (state.success) {
+      el.classList.add('success');
+      el.textContent = state.success;
+    }
+  };
+
+  const renderStatus = (): void => applyStatus(status);
+
+  /** Query the currently-attached status element (may differ from the one
+   *  captured in the closure if a refresh rebuilt the footer mid-async). */
+  const renderLiveStatus = (): void => {
+    const live = document.querySelector<HTMLElement>('.git-commit-status') ?? status;
+    applyStatus(live);
+  };
+
+  const applyButtons = (commitEl: HTMLButtonElement, generateEl: HTMLButtonElement): void => {
+    commitEl.disabled = !canCommit();
+    commitEl.textContent = state.committing
+      ? 'Committing\u2026'
+      : `Commit (${stagedCount})`;
+
+    generateEl.disabled = state.committing;
+    generateEl.textContent = state.generating ? 'Cancel' : 'Generate';
+    generateEl.classList.toggle('generating', state.generating);
+  };
+
+  const updateButtons = (): void => applyButtons(commitBtn, generateBtn);
+
+  const updateLiveButtons = (): void => {
+    const liveCommit = document.querySelector<HTMLButtonElement>('.git-commit-btn') ?? commitBtn;
+    const liveGenerate = document.querySelector<HTMLButtonElement>('.git-commit-generate') ?? generateBtn;
+    applyButtons(liveCommit, liveGenerate);
+  };
+
+  generateBtn.addEventListener('click', async () => {
+    if (state.committing) return;
+
+    if (state.generating) {
+      // Second click → cancel the in-flight generation.
+      const rid = state.generateRequestId;
+      state.generating = false;
+      state.generateRequestId = null;
+      updateButtons();
+      if (rid) {
+        try { await window.vibeyard.git.cancelGenerateCommitMessage(rid); } catch { /* best-effort */ }
+      }
+      return;
+    }
+
+    const requestId = (crypto as Crypto).randomUUID();
+    state.generating = true;
+    state.generateRequestId = requestId;
+    state.error = null;
+    state.success = null;
+    renderStatus();
+    updateButtons();
+
+    try {
+      const result = await window.vibeyard.git.generateCommitMessage(gitPath, requestId);
+      // Caller may have cancelled / moved on — check we're still the active request.
+      if (state.generateRequestId !== requestId) return;
+      state.message = result.message;
+      // Update whichever textarea is currently in the DOM (the footer may
+      // have been rebuilt by a concurrent refresh).
+      const liveTa = document.querySelector<HTMLTextAreaElement>('.git-commit-message');
+      if (liveTa) liveTa.value = result.message;
+    } catch (err) {
+      if (state.generateRequestId !== requestId) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      // Don't show "cancelled" as an error — the user asked for it.
+      if (!/cancelled/i.test(msg)) {
+        state.error = msg;
+        renderLiveStatus();
+      }
+    } finally {
+      if (state.generateRequestId === requestId) {
+        state.generating = false;
+        state.generateRequestId = null;
+        updateLiveButtons();
+      }
+    }
+  });
+
+  commitBtn.addEventListener('click', async () => {
+    if (!canCommit()) return;
+    const msg = textarea.value.trim();
+    state.committing = true;
+    state.error = null;
+    state.success = null;
+    renderLiveStatus();
+    updateLiveButtons();
+    try {
+      const result = await window.vibeyard.git.commit(gitPath, msg);
+      state.message = '';
+      state.success = `\u2713 Committed ${result.hash.slice(0, 7)}`;
+      const liveTa = document.querySelector<HTMLTextAreaElement>('.git-commit-message');
+      if (liveTa) liveTa.value = '';
+      renderLiveStatus();
+      // Give the toast a few seconds before clearing it from state so it
+      // doesn't linger after later refreshes.
+      const hashShort = result.hash.slice(0, 7);
+      setTimeout(() => {
+        if (state.success && state.success.includes(hashShort)) {
+          state.success = null;
+          renderLiveStatus();
+        }
+      }, 4000);
+      // Force a rebuild on next refresh + kick one now.
+      lastFilesKey = '';
+      scheduleRefresh();
+    } catch (err) {
+      state.error = err instanceof Error ? err.message : String(err);
+      renderLiveStatus();
+    } finally {
+      state.committing = false;
+      updateLiveButtons();
+    }
+  });
+
+  updateButtons();
+  renderStatus();
+
+  return footer;
+}
+
+/** In-place refresh of the commit footer when the file list hasn't changed
+ * but we still want button labels / staged counts to stay accurate. */
+function updateCommitFooterChrome(footer: HTMLElement, gitPath: string, files: GitFileEntry[]): void {
+  const state = getCommitState(gitPath);
+  const stagedCount = countStaged(files);
+  const commitBtn = footer.querySelector<HTMLButtonElement>('.git-commit-btn');
+  if (commitBtn && !state.committing) {
+    commitBtn.textContent = `Commit (${stagedCount})`;
+  }
+}
+
+/** Scroll-to + expand + focus the commit textarea. Used by the merge
+ *  indicator's "Fix root changes" shortcut. No-op if the git panel has no
+ *  active section yet. */
+export function focusCommitMessage(): void {
+  const container = document.getElementById('git-panel');
+  if (!container || !container.firstElementChild) return;
+
+  // Expand if collapsed.
+  if (collapsed) {
+    collapsed = false;
+    const toggle = container.querySelector('.config-section-toggle');
+    const body = container.querySelector('.config-section-body');
+    toggle?.classList.remove('collapsed');
+    body?.classList.remove('hidden');
+    const project = appState.activeProject;
+    if (project && body) loadFiles(body as HTMLElement, getActiveGitPath(project.id));
+  }
+
+  container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // Focus after the next frame so loadFiles has had a chance to render.
+  requestAnimationFrame(() => {
+    const ta = container.querySelector<HTMLTextAreaElement>('.git-commit-message');
+    if (ta) {
+      ta.focus();
+      ta.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
 }
 
 export function scrollToGitPanel(): void {

@@ -73,6 +73,9 @@ export interface VibeyardApi {
     stageFile(path: string, file: string): Promise<void>;
     unstageFile(path: string, file: string): Promise<void>;
     discardFile(path: string, file: string, area: string): Promise<void>;
+    commit(path: string, message: string): Promise<{ hash: string }>;
+    generateCommitMessage(path: string, requestId: string): Promise<{ message: string }>;
+    cancelGenerateCommitMessage(requestId: string): Promise<void>;
     openInEditor(path: string, file: string): Promise<void>;
     listBranches(path: string): Promise<{ name: string; current: boolean }[]>;
     checkoutBranch(path: string, branch: string): Promise<void>;
@@ -253,6 +256,9 @@ const api: VibeyardApi = {
     stageFile: (path: string, file: string) => ipcRenderer.invoke('git:stageFile', path, file),
     unstageFile: (path: string, file: string) => ipcRenderer.invoke('git:unstageFile', path, file),
     discardFile: (path: string, file: string, area: string) => ipcRenderer.invoke('git:discardFile', path, file, area),
+    commit: (path: string, message: string) => ipcRenderer.invoke('git:commit', path, message),
+    generateCommitMessage: (path: string, requestId: string) => ipcRenderer.invoke('git:generateCommitMessage', path, requestId),
+    cancelGenerateCommitMessage: (requestId: string) => ipcRenderer.invoke('git:cancelGenerateCommitMessage', requestId),
     openInEditor: (path: string, file: string) => ipcRenderer.invoke('git:openInEditor', path, file),
     listBranches: (path: string) => ipcRenderer.invoke('git:listBranches', path),
     checkoutBranch: (path: string, branch: string) => ipcRenderer.invoke('git:checkoutBranch', path, branch),

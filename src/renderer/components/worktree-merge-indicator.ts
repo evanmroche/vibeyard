@@ -11,6 +11,7 @@ import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
 import { openPendingDetailsModal } from './worktree-pending-details-modal.js';
 import { dismissPreservedWorktree } from './worktree-dismiss.js';
+import { scrollToGitPanel, focusCommitMessage } from './git-panel.js';
 
 /**
  * A closed-tab worktree awaiting merge. Surfaces in the "Pending merge"
@@ -367,6 +368,23 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
     openConflictDetailsModal(entry);
   });
   actions.appendChild(detailsBtn);
+
+  // If the merge was blocked specifically by uncommitted changes on the
+  // project root, offer a shortcut that jumps to the sidebar git panel so
+  // the user can commit them from inside Vibeyard.
+  if (entry.reason && entry.reason.startsWith('project root has local changes')) {
+    const fixRootBtn = document.createElement('button');
+    fixRootBtn.className = 'action fix-root';
+    fixRootBtn.textContent = 'Fix root changes';
+    fixRootBtn.title = 'Open the Git Changes panel to commit the blocking changes';
+    fixRootBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeDropdown();
+      scrollToGitPanel();
+      focusCommitMessage();
+    });
+    actions.appendChild(fixRootBtn);
+  }
 
   const dismissBtn = document.createElement('button');
   dismissBtn.className = 'action dismiss';

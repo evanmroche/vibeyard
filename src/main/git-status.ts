@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { runGit, extractGitError } from './git-runner';
 import type { GitWorktree, GitFileEntry } from '../shared/types';
 
 export type { GitWorktree, GitFileEntry } from '../shared/types';
@@ -245,6 +246,38 @@ export function gitDiscardFile(cwd: string, filePath: string, area: GitFileEntry
     return fs.promises.unlink(fullPath);
   }
   return execGit(cwd, ['checkout', '--', filePath]);
+}
+
+/**
+ * Commit the currently-staged changes with the given message. Rejects if
+ * the message is empty or if the index has no staged changes (so the UI
+ * can show a clear error rather than producing an empty commit).
+ */
+export async function gitCommit(cwd: string, message: string): Promise<{ hash: string }> {
+  const msg = message.trim();
+  if (!msg) {
+    throw new Error('Commit message is empty');
+  }
+
+  // `git diff --cached --quiet` exits 0 when there are NO staged changes
+  // and 1 when there are. runGit rejects on non-zero exit, so success here
+  // means "nothing staged".
+  try {
+    await runGit(cwd, ['diff', '--cached', '--quiet']);
+    throw new Error('No staged changes to commit');
+  } catch (err) {
+    if (err instanceof Error && err.message === 'No staged changes to commit') throw err;
+    // Non-zero exit from `diff --cached --quiet` is the happy path.
+  }
+
+  try {
+    await runGit(cwd, ['commit', '-m', msg]);
+  } catch (err) {
+    throw new Error(extractGitError(err, 'git commit failed'));
+  }
+
+  const { stdout } = await runGit(cwd, ['rev-parse', 'HEAD']);
+  return { hash: stdout.trim() };
 }
 
 export function getGitWorktrees(cwd: string): Promise<GitWorktree[]> {

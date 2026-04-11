@@ -53,6 +53,9 @@ export interface VibeyardApi {
     getFiles(path: string): Promise<unknown>;
     getDiff(path: string, file: string, area: string): Promise<string>;
     getWorktrees(path: string): Promise<GitWorktree[]>;
+    commit(path: string, message: string): Promise<{ hash: string }>;
+    generateCommitMessage(path: string, requestId: string): Promise<{ message: string }>;
+    cancelGenerateCommitMessage(requestId: string): Promise<void>;
     watchProject(path: string): void;
     onChanged(callback: () => void): () => void;
   };

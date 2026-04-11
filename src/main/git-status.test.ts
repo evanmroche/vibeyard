@@ -12,7 +12,7 @@ vi.mock('fs', () => ({
 
 import { execFile } from 'child_process';
 import { readFileSync } from 'fs';
-import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees } from './git-status';
+import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitCommit } from './git-status';
 
 const mockExecFile = vi.mocked(execFile);
 const mockReadFileSync = vi.mocked(readFileSync);
@@ -210,6 +210,62 @@ describe('getGitDiff', () => {
     });
     const diff = await getGitDiff('/test', 'file.ts', 'working');
     expect(diff).toBe('(no diff available)');
+  });
+});
+
+describe('gitCommit', () => {
+  it('rejects an empty message without running git', async () => {
+    await expect(gitCommit('/repo', '   ')).rejects.toThrow('Commit message is empty');
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects when there are no staged changes', async () => {
+    // `git diff --cached --quiet` exits 0 → nothing staged
+    simulateExecFile(null, '');
+    await expect(gitCommit('/repo', 'feat: add X')).rejects.toThrow('No staged changes to commit');
+  });
+
+  it('commits and returns the new HEAD hash on success', async () => {
+    // 1. diff --cached --quiet → non-zero exit (there ARE staged changes)
+    simulateExecFile(new Error('staged changes present') as ExecFileException, '');
+    // 2. commit -m → success
+    simulateExecFile(null, '');
+    // 3. rev-parse HEAD → hash
+    simulateExecFile(null, 'deadbeefcafebabe\n');
+
+    const result = await gitCommit('/repo', 'feat: add X');
+    expect(result).toEqual({ hash: 'deadbeefcafebabe' });
+
+    // Verify the commit call used -m with the trimmed message
+    const commitCall = mockExecFile.mock.calls[1];
+    expect(commitCall[0]).toBe('git');
+    expect(commitCall[1]).toEqual(['commit', '-m', 'feat: add X']);
+  });
+
+  it('surfaces the git stderr when commit itself fails', async () => {
+    simulateExecFile(new Error('staged changes present') as ExecFileException, '');
+    // commit -m fails — simulate with an Error that runGit would tag with stderr
+    mockExecFile.mockImplementationOnce((_cmd, _args, _opts, callback) => {
+      const err = new Error('git commit failed') as ExecFileException;
+      (callback as (err: ExecFileException | null, stdout: string, stderr: string) => void)(
+        err,
+        '',
+        'error: pre-commit hook rejected',
+      );
+      return undefined as never;
+    });
+
+    await expect(gitCommit('/repo', 'feat: add X')).rejects.toThrow(/pre-commit hook rejected/);
+  });
+
+  it('trims the message before committing', async () => {
+    simulateExecFile(new Error('staged') as ExecFileException, '');
+    simulateExecFile(null, '');
+    simulateExecFile(null, 'abc123\n');
+
+    await gitCommit('/repo', '  feat: hi\n\n');
+    const commitCall = mockExecFile.mock.calls[1];
+    expect(commitCall[1]).toEqual(['commit', '-m', 'feat: hi']);
   });
 });
 

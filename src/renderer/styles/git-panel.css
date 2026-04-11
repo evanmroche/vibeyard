@@ -95,3 +95,90 @@
   color: var(--text-primary);
 }
 
+.git-commit-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+
+.git-commit-message {
+  width: 100%;
+  min-height: 36px;
+  max-height: 120px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  line-height: 1.4;
+  background: var(--bg-tertiary, #2a2a2a);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  resize: vertical;
+  outline: none;
+}
+
+.git-commit-message:focus {
+  border-color: var(--accent);
+}
+
+.git-commit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.git-commit-generate {
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.git-commit-generate:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-commit-generate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.git-commit-generate.generating {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.git-commit-btn {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.git-commit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.git-commit-status {
+  font-size: 11px;
+  min-height: 14px;
+  line-height: 14px;
+}
+
+.git-commit-status.error {
+  color: var(--accent);
+  word-break: break-word;
+}
+
+.git-commit-status.success {
+  color: #34a853;
+}
+
