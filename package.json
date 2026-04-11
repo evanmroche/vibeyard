@@ -56,7 +56,9 @@
     "files": [
       "dist/main/**/*",
       "dist/preload/**/*",
-      "dist/renderer/**/*"
+      "dist/renderer/**/*",
+      "node_modules/**/*",
+      "package.json"
     ],
     "asarUnpack": [
       "dist/main/main/worktree-guardrail/**"

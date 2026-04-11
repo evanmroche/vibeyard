@@ -6,6 +6,7 @@ import type { ProviderId } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { registerSession } from './hook-status';
 import { buildWorktreeEnv, type WorktreeContext } from './worktree-guardrail/env';
+import { isSuperYoloEnabled } from './super-yolo-cache';
 
 interface PtyInstance {
   process: pty.IPty;
@@ -110,6 +111,7 @@ export function spawnPty(
     baseEnv.PORT = String(assignedPort);
   }
   const env = provider.buildEnv(sessionId, baseEnv);
+  const superYolo = worktreeContext ? isSuperYoloEnabled() : false;
   const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd, superYolo });
   const shell = provider.resolveBinaryPath();
 
