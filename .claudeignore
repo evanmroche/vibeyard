@@ -52,3 +52,6 @@ coverage/
 *.webm
 *.mp3
 *.wav
+
+# Vendored data snapshots (bundled runtime assets)
+assets/model-pricing.json
