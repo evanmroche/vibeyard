@@ -1,5 +1,6 @@
 import { appState, ProjectRecord } from '../state.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
+import { getDisplayName } from '../../shared/session-display.js';
 import { isUnread, onChange as onUnreadChange } from '../session-unread.js';
 import { getStatus as getSessionStatus } from '../session-activity.js';
 import {
@@ -474,7 +475,7 @@ function renderSwarmMode(project: ProjectRecord): void {
   for (const paneId of project.layout.splitPanes) {
     const session = project.sessions.find((s) => s.id === paneId);
     if (!session) continue;
-    updateSessionPaneLabel(paneId, session.name);
+    updateSessionPaneLabel(paneId, getDisplayName(session));
     updateSessionPaneStatus(paneId, getStatus(paneId));
   }
 

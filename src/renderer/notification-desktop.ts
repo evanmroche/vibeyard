@@ -1,12 +1,13 @@
 import { appState } from './state.js';
 import { onChange, type SessionStatus } from './session-activity.js';
+import { getDisplayName } from '../shared/session-display.js';
 
 const previousStatus = new Map<string, SessionStatus>();
 
 function getSessionName(sessionId: string): string {
   for (const project of appState.projects) {
     const session = project.sessions.find(s => s.id === sessionId);
-    if (session) return session.name;
+    if (session) return getDisplayName(session);
   }
   return 'Session';
 }

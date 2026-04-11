@@ -120,6 +120,12 @@ async function main(): Promise<void> {
     appState.setDetectedDevServerUrl(sessionId, url);
   });
 
+  window.vibeyard.session.onDerivedNameChanged((sessionId, derivedName, updatedAt) => {
+    if (!appState.hasSession(sessionId)) return;
+    logDebugEvent('derivedNameChanged', sessionId, derivedName);
+    appState.applyDerivedName(sessionId, derivedName, updatedAt);
+  });
+
   window.vibeyard.session.onCliSessionId((sessionId, cliSessionId) => {
     logDebugEvent('cliSessionId', sessionId, cliSessionId);
     // Find the project containing this session and persist the CLI session ID

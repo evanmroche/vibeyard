@@ -12,6 +12,10 @@ import { stopGitWatcher } from './git-watcher';
 import { closeSessionWorktree } from './worktree-manager';
 import { decidePreservedCloseAction, applyPreservedCloseAction } from '../shared/worktree-preserved';
 import { getInterceptedAccelerators, inputMatchesAccelerator } from './webview-shortcut-forward';
+import {
+  setSummaryWatcherWindow,
+  setEnabled as setSummaryWatcherEnabled,
+} from './worktree-summary-watcher';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -114,6 +118,11 @@ app.whenReady().then(async () => {
   const state = loadState();
   createAppMenu(state.preferences?.debugMode ?? false);
   createWindow();
+
+  // Wire the worktree-summary watcher to the main window + initial pref
+  // state. Per-session watchers start lazily on `pty:create`.
+  setSummaryWatcherWindow(mainWindow);
+  setSummaryWatcherEnabled(state.preferences?.worktreeSummaries !== false);
 
   // Warn if Python is missing on Windows (hooks depend on it)
   const pythonWarning = checkPythonAvailable();

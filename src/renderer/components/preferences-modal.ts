@@ -314,24 +314,24 @@ export function showPreferencesModal(): void {
       devServerRow.appendChild(devServerCheckbox);
       content.appendChild(devServerRow);
 
-      const aiDescRow = document.createElement('div');
-      aiDescRow.className = 'modal-toggle-field';
+      const summariesRow = document.createElement('div');
+      summariesRow.className = 'modal-toggle-field';
 
-      const aiDescLabel = document.createElement('label');
-      aiDescLabel.htmlFor = 'pref-worktree-ai-description';
-      aiDescLabel.textContent = 'AI-generated merge descriptions (pending Details modal)';
+      const summariesLabel = document.createElement('label');
+      summariesLabel.htmlFor = 'pref-worktree-summaries';
+      summariesLabel.textContent = 'Auto-name sessions from worktree commits (uses your CLI credits)';
 
-      const aiDescCheckbox = document.createElement('input');
-      aiDescCheckbox.type = 'checkbox';
-      aiDescCheckbox.id = 'pref-worktree-ai-description';
-      aiDescCheckbox.checked = appState.preferences.worktreeAiDescription !== false;
-      aiDescCheckbox.addEventListener('change', () => {
-        appState.setPreference('worktreeAiDescription', aiDescCheckbox.checked);
+      const summariesCheckbox = document.createElement('input');
+      summariesCheckbox.type = 'checkbox';
+      summariesCheckbox.id = 'pref-worktree-summaries';
+      summariesCheckbox.checked = appState.preferences.worktreeSummaries !== false;
+      summariesCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeSummaries', summariesCheckbox.checked);
       });
 
-      aiDescRow.appendChild(aiDescLabel);
-      aiDescRow.appendChild(aiDescCheckbox);
-      content.appendChild(aiDescRow);
+      summariesRow.appendChild(summariesLabel);
+      summariesRow.appendChild(summariesCheckbox);
+      content.appendChild(summariesRow);
 
     } else if (section === 'appearance') {
       const themeRow = document.createElement('div');

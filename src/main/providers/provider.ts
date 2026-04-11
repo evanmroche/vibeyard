@@ -36,4 +36,22 @@ export interface CliProvider {
    * omit it.
    */
   installWorktreeGuardrails?(opts: WorktreeContext): void;
+
+  /**
+   * Run a one-shot, non-interactive query against the provider's CLI and
+   * return its stdout. Used to synthesize worktree summary labels from git
+   * metadata. Runs in `cwd`, so the provider's own auth/config picks up
+   * naturally.
+   *
+   * Implementations should:
+   *  - Reject after `opts.timeoutMs` (default 20_000ms).
+   *  - Return `null` on timeout, non-zero exit, empty output, or any error.
+   *  - Never throw — callers use this in background flows that must not
+   *    affect user-visible work on failure.
+   *
+   * Optional — providers without a headless / print mode omit it, in which
+   * case features that depend on it (e.g. auto session names) become no-ops
+   * for that provider.
+   */
+  runHeadlessQuery?(prompt: string, cwd: string, opts?: { timeoutMs?: number }): Promise<string | null>;
 }
