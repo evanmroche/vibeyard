@@ -3,7 +3,14 @@ import type { PreservedWorktreeRecord } from '../../shared/types.js';
 import { setPendingPrompt } from './terminal-pane.js';
 
 export function buildConflictFixPrompt(entry: PreservedWorktreeRecord): string {
-  return `There's an unresolved merge conflict in this git worktree from a previous session (\`${entry.sessionName}\`). It was preserved because: ${entry.reason}. Please run \`git status\`, resolve the conflicts, and commit the resolution so this branch (\`${entry.branchName}\`) can be merged back into \`${entry.baseBranch}\`.`;
+  return `This git worktree is from a previous session (\`${entry.sessionName}\`) that couldn't be auto-merged. Reason: ${entry.reason}.
+
+First, run \`git status\` to see the current state. Then **try the merge before assuming it still conflicts** — conditions may have changed since the original failure:
+
+1. If there's an in-progress merge (\`MERGE_HEAD\` present, unmerged index entries), check whether all conflicts are trivially resolvable, or try \`git merge --abort\` and re-run \`git merge --no-edit ${entry.baseBranch}\` to see if a fresh attempt now succeeds cleanly.
+2. If the worktree is clean, run \`git merge --no-edit ${entry.baseBranch}\` directly.
+3. If the merge succeeds, commit (if needed) and you're done — this branch (\`${entry.branchName}\`) is ready to merge back into \`${entry.baseBranch}\`.
+4. **Only if conflicts remain** after trying the merge, resolve them and commit the resolution.`;
 }
 
 /**
