@@ -43,6 +43,14 @@ copyFile(
 copyFile(path.join(root, 'build', 'icon.png'), path.join(dist, 'icon.png'));
 copyFile(path.join(root, 'CHANGELOG.md'), path.join(dist, 'CHANGELOG.md'));
 
+// Model pricing snapshot (consumed by src/main/claude-cost.ts)
+const distMainAssets = path.join(root, 'dist', 'main', 'assets');
+mkdirp(distMainAssets);
+copyFile(
+  path.join(root, 'assets', 'model-pricing.json'),
+  path.join(distMainAssets, 'model-pricing.json')
+);
+
 copyDir(
   path.join(root, 'src', 'renderer', 'assets', 'providers'),
   path.join(dist, 'assets', 'providers')
