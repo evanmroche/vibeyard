@@ -189,6 +189,33 @@ export function findOrCreateLinkedBrowserTabImpl(
   return session;
 }
 
+/**
+ * Create a linked browser-tab session without activating it or pushing
+ * nav history. Intentionally does not go through `commitNewSession` —
+ * the auto-open-browser flow must not steal focus from the CLI session
+ * whose output just triggered it.
+ */
+export function createLinkedBrowserTabSilentImpl(
+  ctx: StateContext,
+  project: ProjectRecord,
+  cliSession: SessionRecord,
+  url: string,
+): SessionRecord {
+  const session: SessionRecord = {
+    id: crypto.randomUUID(),
+    name: `Browser: ${cliSession.name}`,
+    type: 'browser-tab',
+    browserTabUrl: url,
+    linkedCliSessionId: cliSession.id,
+    cliSessionId: null,
+    createdAt: new Date().toISOString(),
+  };
+  project.sessions.push(session);
+  ctx.persist();
+  ctx.emit('session-added', { projectId: project.id, session });
+  return session;
+}
+
 export function addBrowserTabSessionImpl(ctx: StateContext, projectId: string, url?: string): SessionRecord | undefined {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return undefined;

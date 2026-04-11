@@ -481,7 +481,10 @@ function render(): void {
     tab.dataset.sessionId = session.id;
     tab.draggable = true;
     const displayName = getDisplayName(session);
-    tab.title = isDiff ? `Diff: ${session.diffFilePath || displayName}` : isMcp ? `MCP Inspector` : isFileReader ? `File: ${session.fileReaderPath || displayName}` : isRemoteTab ? `Remote: ${session.remoteHostName || displayName}` : isBrowserTab ? `Browser: ${session.browserTabUrl || 'New Tab'}` : buildTooltip(getStatus(session.id), session.cliSessionId);
+    const baseTitle = isDiff ? `Diff: ${session.diffFilePath || displayName}` : isMcp ? `MCP Inspector` : isFileReader ? `File: ${session.fileReaderPath || displayName}` : isRemoteTab ? `Remote: ${session.remoteHostName || displayName}` : isBrowserTab ? `Browser: ${session.browserTabUrl || 'New Tab'}` : buildTooltip(getStatus(session.id), session.cliSessionId);
+    tab.title = !isSpecial && session.assignedDevPort && !session.detectedDevServerUrl
+      ? `${baseTitle} · PORT=${session.assignedDevPort}`
+      : baseTitle;
     const providerId = session.providerId || 'claude';
     const providerIcon = hasMultipleAvailableProviders() ? `<img class="tab-provider-icon" src="assets/providers/${providerId}.png" alt="${providerId}" onerror="this.style.display='none'"> ` : '';
     const namePrefix = isDiff ? '<span class="tab-diff-badge">DIFF</span> ' : isMcp ? '<span class="tab-mcp-badge">MCP</span> ' : isFileReader ? '<span class="tab-file-badge">FILE</span> ' : isRemoteTab ? '<span class="tab-remote-badge">P2P</span> ' : isBrowserTab ? '<span class="tab-browser-badge">WEB</span> ' : !isSpecial ? providerIcon : '';

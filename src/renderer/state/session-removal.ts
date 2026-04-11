@@ -3,6 +3,7 @@ import { getCost } from '../session-cost.js';
 import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
 import { MAX_RECENTLY_CLOSED_TABS, MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
 import { archiveSessionImpl } from './session-history.js';
+import { createLinkedBrowserTabSilentImpl } from './sessions.js';
 
 export function findSessionByIdImpl(ctx: StateContext, sessionId: string): SessionRecord | undefined {
   for (const project of ctx.state.projects) {
@@ -42,7 +43,7 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   if (shouldSnapshot) {
     if (!project.recentlyClosedTabs) project.recentlyClosedTabs = [];
     // Strip runtime-only fields that are meaningless after reopen
-    const { cost: _c, contextWindow: _cw, detectedDevServerUrl: _d, ...snapshotFields } = session;
+    const { cost: _c, contextWindow: _cw, detectedDevServerUrl: _d, assignedDevPort: _p, ...snapshotFields } = session;
     project.recentlyClosedTabs.push({
       session: { ...snapshotFields },
       closedAt: new Date().toISOString(),
@@ -286,10 +287,17 @@ export function setDetectedDevServerUrlImpl(
   const linked = targetProject.sessions.find(
     (s) => s.type === 'browser-tab' && s.linkedCliSessionId === sessionId,
   );
-  if (linked && isStaleLocalUrl(linked.browserTabUrl) && linked.browserTabUrl !== url) {
-    linked.browserTabUrl = url;
-    ctx.persist();
-    ctx.emit('linked-browser-url-changed', { sessionId: linked.id, url });
+  if (linked) {
+    if (isStaleLocalUrl(linked.browserTabUrl) && linked.browserTabUrl !== url) {
+      linked.browserTabUrl = url;
+      ctx.persist();
+      ctx.emit('linked-browser-url-changed', { sessionId: linked.id, url });
+    }
+  } else if (
+    cliSession.worktreePath &&
+    ctx.state.preferences.worktreeAutoOpenBrowser !== false
+  ) {
+    createLinkedBrowserTabSilentImpl(ctx, targetProject, cliSession, url);
   }
 
   ctx.emit('session-changed');

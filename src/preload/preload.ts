@@ -24,6 +24,12 @@ export interface VibeyardApi {
     onInspectorEvents(callback: (sessionId: string, events: InspectorEvent[]) => void): () => void;
     onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
     /**
+     * Fires when the main process reserves a PORT for a worktree session
+     * at PTY spawn time. Listeners stamp it onto the session record so the
+     * UI can display it before the dev server has actually started.
+     */
+    onPortAssigned(callback: (sessionId: string, port: number) => void): () => void;
+    /**
      * Fires when the main process synthesizes a new display name for a
      * session from its worktree commits. Listeners should apply the new
      * name to `session.derivedName` and persist.
@@ -199,6 +205,9 @@ const api: VibeyardApi = {
     onDevServerDetected: (callback) =>
       onChannel('session:devServerDetected', (sessionId, url) =>
         callback(sessionId as string, url as string)),
+    onPortAssigned: (callback) =>
+      onChannel('session:portAssigned', (sessionId, port) =>
+        callback(sessionId as string, port as number)),
     onDerivedNameChanged: (callback) =>
       onChannel('session:derivedNameChanged', (sessionId, derivedName, updatedAt) =>
         callback(sessionId as string, derivedName as string, updatedAt as string)),

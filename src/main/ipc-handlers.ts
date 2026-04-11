@@ -29,6 +29,7 @@ import {
   feedSessionOutput as feedDevServerDetector,
   clearSession as clearDevServerDetectorSession,
 } from './dev-server-detector';
+import { acquirePort, releasePort } from './session-port-allocator';
 import {
   startForSession as startSummaryWatcher,
   stopForSession as stopSummaryWatcher,
@@ -38,10 +39,15 @@ import { summarizeWorktree } from './worktree-summary';
 
 /** Cached on every `store:save`; read on the PTY data hot path. */
 let autoDetectDevServerEnabled = true;
+/** Cached on every `store:save`; read when spawning a worktree PTY. */
+let worktreePerSessionPortEnabled = true;
 try {
   const initial = loadState();
   if (initial.preferences?.autoDetectDevServer === false) {
     autoDetectDevServerEnabled = false;
+  }
+  if (initial.preferences?.worktreePerSessionPort === false) {
+    worktreePerSessionPortEnabled = false;
   }
   setSummaryWatcherEnabled(initial.preferences?.worktreeSummaries !== false);
 } catch { /* fall back to enabled default */ }
@@ -126,7 +132,7 @@ export function resetHookWatcher(): void {
 }
 
 export function registerIpcHandlers(): void {
-  ipcMain.handle('pty:create', (_event, sessionId: string, cwd: string, cliSessionId: string | null, isResume: boolean, extraArgs: string, providerId: ProviderId = 'claude', initialPrompt?: string) => {
+  ipcMain.handle('pty:create', async (_event, sessionId: string, cwd: string, cliSessionId: string | null, isResume: boolean, extraArgs: string, providerId: ProviderId = 'claude', initialPrompt?: string) => {
     const win = BrowserWindow.getAllWindows()[0];
     if (!win) return;
 
@@ -183,6 +189,17 @@ export function registerIpcHandlers(): void {
       }
     }
 
+    // For worktree sessions, reserve a unique PORT so concurrent dev
+    // servers don't collide. Non-worktree sessions never get a port.
+    let assignedPort: number | undefined;
+    if (worktreeContext && worktreePerSessionPortEnabled) {
+      const port = await acquirePort(sessionId);
+      if (port !== null) {
+        assignedPort = port;
+        win.webContents.send('session:portAssigned', sessionId, port);
+      }
+    }
+
     spawnPty(
       sessionId,
       cwd,
@@ -208,13 +225,15 @@ export function registerIpcHandlers(): void {
         unregisterCodexSession(sessionId);
         clearDevServerDetectorSession(sessionId);
         stopSummaryWatcher(sessionId);
+        releasePort(sessionId);
         if (isSilencedExit(sessionId)) return; // old PTY killed for re-spawn
         const w = BrowserWindow.getAllWindows()[0];
         if (w && !w.isDestroyed()) {
           w.webContents.send('pty:exit', sessionId, exitCode, signal);
         }
       },
-      worktreeContext ?? undefined
+      worktreeContext ?? undefined,
+      assignedPort
     );
   });
 
@@ -251,6 +270,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('pty:kill', (_event, sessionId: string) => {
     clearDevServerDetectorSession(sessionId);
     stopSummaryWatcher(sessionId);
+    releasePort(sessionId);
     killPty(sessionId);
   });
 
@@ -287,6 +307,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('store:save', (_event, state: PersistedState) => {
     autoDetectDevServerEnabled = state.preferences?.autoDetectDevServer !== false;
+    worktreePerSessionPortEnabled = state.preferences?.worktreePerSessionPort !== false;
     setSummaryWatcherEnabled(state.preferences?.worktreeSummaries !== false);
     saveState(state);
   });

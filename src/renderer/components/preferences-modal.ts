@@ -276,6 +276,44 @@ export function showPreferencesModal(): void {
       linkModulesRow.appendChild(linkModulesCheckbox);
       content.appendChild(linkModulesRow);
 
+      const perSessionPortRow = document.createElement('div');
+      perSessionPortRow.className = 'modal-toggle-field';
+
+      const perSessionPortLabel = document.createElement('label');
+      perSessionPortLabel.htmlFor = 'pref-worktree-per-session-port';
+      perSessionPortLabel.textContent = 'Assign a unique PORT to each worktree session (avoid dev server collisions)';
+
+      const perSessionPortCheckbox = document.createElement('input');
+      perSessionPortCheckbox.type = 'checkbox';
+      perSessionPortCheckbox.id = 'pref-worktree-per-session-port';
+      perSessionPortCheckbox.checked = appState.preferences.worktreePerSessionPort !== false;
+      perSessionPortCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreePerSessionPort', perSessionPortCheckbox.checked);
+      });
+
+      perSessionPortRow.appendChild(perSessionPortLabel);
+      perSessionPortRow.appendChild(perSessionPortCheckbox);
+      content.appendChild(perSessionPortRow);
+
+      const autoOpenBrowserRow = document.createElement('div');
+      autoOpenBrowserRow.className = 'modal-toggle-field';
+
+      const autoOpenBrowserLabel = document.createElement('label');
+      autoOpenBrowserLabel.htmlFor = 'pref-worktree-auto-open-browser';
+      autoOpenBrowserLabel.textContent = 'Auto-open a linked browser tab on first dev server detection';
+
+      const autoOpenBrowserCheckbox = document.createElement('input');
+      autoOpenBrowserCheckbox.type = 'checkbox';
+      autoOpenBrowserCheckbox.id = 'pref-worktree-auto-open-browser';
+      autoOpenBrowserCheckbox.checked = appState.preferences.worktreeAutoOpenBrowser !== false;
+      autoOpenBrowserCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeAutoOpenBrowser', autoOpenBrowserCheckbox.checked);
+      });
+
+      autoOpenBrowserRow.appendChild(autoOpenBrowserLabel);
+      autoOpenBrowserRow.appendChild(autoOpenBrowserCheckbox);
+      content.appendChild(autoOpenBrowserRow);
+
       const autoClearRow = document.createElement('div');
       autoClearRow.className = 'modal-toggle-field';
 

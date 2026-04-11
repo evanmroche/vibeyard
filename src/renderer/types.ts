@@ -19,6 +19,7 @@ export interface VibeyardApi {
     onClaudeSessionId(callback: (sessionId: string, claudeSessionId: string) => void): () => void;
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
     onDevServerDetected(callback: (sessionId: string, url: string) => void): () => void;
+    onPortAssigned(callback: (sessionId: string, port: number) => void): () => void;
     onDerivedNameChanged(callback: (sessionId: string, derivedName: string, updatedAt: string) => void): () => void;
   };
   fs: {

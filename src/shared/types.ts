@@ -226,6 +226,13 @@ export interface SessionRecord {
    * survive app restarts.
    */
   detectedDevServerUrl?: string;
+  /**
+   * Port reserved for this session's dev server. Assigned by
+   * `session-port-allocator` at PTY spawn time for worktree sessions when
+   * `Preferences.worktreePerSessionPort !== false`, and set as the PTY's
+   * `PORT` env var. Runtime-only — stripped on state load.
+   */
+  assignedDevPort?: number;
   /** On a browser-tab session, the CLI session whose dev server it follows. */
   linkedCliSessionId?: string;
   /**
@@ -325,6 +332,21 @@ export interface Preferences {
    * `worktreePerSession` is also on.
    */
   worktreeLinkNodeModules?: boolean;
+  /**
+   * When true (default), each worktree session is assigned a unique PORT env
+   * var (scanned from 3100 upward) at PTY spawn time, so concurrent dev
+   * servers don't collide on 3000/5173/etc. Only meaningful when
+   * `worktreePerSession` is also on.
+   */
+  worktreePerSessionPort?: boolean;
+  /**
+   * When true (default), the first time a dev-server URL is detected in a
+   * worktree session Vibeyard silently creates a linked browser-tab session
+   * pointed at it (without stealing focus). The 🌐 badge on the CLI tab
+   * still jumps to it when clicked. Only meaningful when `worktreePerSession`
+   * is also on.
+   */
+  worktreeAutoOpenBrowser?: boolean;
   /**
    * When true (default), a preserved worktree is auto-removed from the
    * topbar the moment its underlying merge actually succeeds. Turn off to

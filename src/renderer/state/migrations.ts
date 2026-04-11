@@ -71,12 +71,16 @@ export function migrateLoadedState(loaded: PersistedState): void {
     if ('activeGroupId' in legacy) delete legacy.activeGroupId;
   }
 
-  // `detectedDevServerUrl` is runtime-only — dev servers don't survive app
-  // restarts, so any persisted value is stale. Strip on every load.
+  // `detectedDevServerUrl` and `assignedDevPort` are runtime-only — dev
+  // servers don't survive app restarts and ports are re-allocated on next
+  // PTY spawn, so any persisted value is stale. Strip on every load.
   for (const project of loaded.projects) {
     for (const session of project.sessions) {
       if (session.detectedDevServerUrl !== undefined) {
         delete session.detectedDevServerUrl;
+      }
+      if (session.assignedDevPort !== undefined) {
+        delete session.assignedDevPort;
       }
     }
   }

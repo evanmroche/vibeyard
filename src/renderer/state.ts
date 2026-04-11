@@ -47,6 +47,7 @@ import {
   updateSessionContextImpl,
   updateSessionBrowserTabUrlImpl,
   setDetectedDevServerUrlImpl,
+  findSessionByIdImpl,
   renameSessionImpl,
   applyDerivedNameImpl,
 } from './state/session-removal.js';
@@ -498,6 +499,13 @@ class AppState {
 
   setDetectedDevServerUrl(sessionId: string, url: string): void {
     setDetectedDevServerUrlImpl(this, sessionId, url);
+  }
+
+  setAssignedDevPort(sessionId: string, port: number): void {
+    const session = findSessionByIdImpl(this, sessionId);
+    if (!session || session.assignedDevPort === port) return;
+    session.assignedDevPort = port;
+    this.emit('session-changed');
   }
 
   findOrCreateLinkedBrowserTab(projectId: string, cliSessionId: string): SessionRecord | undefined {

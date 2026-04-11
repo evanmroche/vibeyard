@@ -120,6 +120,12 @@ async function main(): Promise<void> {
     appState.setDetectedDevServerUrl(sessionId, url);
   });
 
+  window.vibeyard.session.onPortAssigned((sessionId, port) => {
+    if (!appState.hasSession(sessionId)) return;
+    logDebugEvent('portAssigned', sessionId, port);
+    appState.setAssignedDevPort(sessionId, port);
+  });
+
   window.vibeyard.session.onDerivedNameChanged((sessionId, derivedName, updatedAt) => {
     if (!appState.hasSession(sessionId)) return;
     logDebugEvent('derivedNameChanged', sessionId, derivedName);

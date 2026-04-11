@@ -90,7 +90,8 @@ export function spawnPty(
   initialPrompt: string | undefined,
   onData: (data: string) => void,
   onExit: (exitCode: number, signal?: number) => void,
-  worktreeContext?: WorktreeContext
+  worktreeContext?: WorktreeContext,
+  assignedPort?: number
 ): void {
   if (ptys.has(sessionId)) {
     // Silence the old PTY's exit event so it doesn't remove the new session
@@ -104,6 +105,9 @@ export function spawnPty(
   const baseEnv: Record<string, string> = { ...process.env } as Record<string, string>;
   if (worktreeContext) {
     Object.assign(baseEnv, buildWorktreeEnv(worktreeContext));
+  }
+  if (assignedPort !== undefined) {
+    baseEnv.PORT = String(assignedPort);
   }
   const env = provider.buildEnv(sessionId, baseEnv);
   const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd });
