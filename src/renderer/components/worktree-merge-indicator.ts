@@ -10,6 +10,7 @@ import { getStatus as getSessionStatus } from '../session-activity.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
+import { openPendingDetailsModal } from './worktree-pending-details-modal.js';
 import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 /**
@@ -22,7 +23,7 @@ import { dismissPreservedWorktree } from './worktree-dismiss.js';
  *  - 'snapshot' rows come from `project.recentlyClosedTabs`. Merging them
  *    drops the snapshot entry on success (the tab is already gone).
  */
-interface PendingMergeEntry {
+export interface PendingMergeEntry {
   origin: 'active' | 'snapshot';
   sessionId: string;
   sessionName: string;
@@ -469,17 +470,16 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
   });
   actions.appendChild(mergeBtn);
 
-  const revealBtn = document.createElement('button');
-  revealBtn.className = 'action details';
-  revealBtn.textContent = 'Reveal';
-  revealBtn.title = 'Show the worktree directory in Finder';
-  revealBtn.addEventListener('click', (e) => {
+  const detailsBtn = document.createElement('button');
+  detailsBtn.className = 'action details';
+  detailsBtn.textContent = 'Details';
+  detailsBtn.title = 'Show diff and AI-generated description for this worktree';
+  detailsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    window.vibeyard.worktree
-      .reveal(entry.projectPath, entry.worktreePath)
-      .catch(err => console.warn('[worktree] reveal failed:', err));
+    closeDropdown();
+    openPendingDetailsModal(entry);
   });
-  actions.appendChild(revealBtn);
+  actions.appendChild(detailsBtn);
 
   row.appendChild(actions);
 
@@ -538,11 +538,25 @@ function openDropdown(): void {
   populateDropdown(el);
 
   const rect = indicatorEl.getBoundingClientRect();
-  el.style.left = `${rect.left}px`;
   el.style.top = `${rect.bottom + 4}px`;
+  // Position off-screen first so measurement doesn't flash, then clamp.
+  el.style.left = '-9999px';
 
   document.body.appendChild(el);
   dropdownEl = el;
+
+  // Clamp horizontally so the dropdown never clips past the right edge of
+  // the viewport. Prefer aligning the dropdown's right edge with the
+  // indicator's right edge when there isn't room to align left-to-left.
+  const margin = 8;
+  const dropdownWidth = el.offsetWidth;
+  const viewportWidth = document.documentElement.clientWidth;
+  let left = rect.left;
+  if (left + dropdownWidth + margin > viewportWidth) {
+    left = Math.max(margin, rect.right - dropdownWidth);
+  }
+  if (left < margin) left = margin;
+  el.style.left = `${left}px`;
 
   // Close on outside click. Defer attachment to next tick so the click that
   // opened the dropdown doesn't itself trigger close. Bail if the dropdown

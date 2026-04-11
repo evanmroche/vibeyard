@@ -74,6 +74,42 @@ export interface WorktreeRebaseResult {
   reason: string;
 }
 
+export type WorktreeDiffFileStatus =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'typechange'
+  | 'unknown';
+
+export interface WorktreeDiffFile {
+  path: string;
+  /** Original path when `status === 'renamed'` or `'copied'`. */
+  oldPath?: string;
+  additions: number;
+  deletions: number;
+  status: WorktreeDiffFileStatus;
+  /** true for binary files; additions/deletions will be 0. */
+  binary: boolean;
+}
+
+export interface WorktreeDiffResult {
+  files: WorktreeDiffFile[];
+  /** Full unified patch (may be truncated — see `truncated`). */
+  patch: string;
+  /** true when the patch was truncated to fit the size cap. */
+  truncated: boolean;
+  /** Total files changed. Mirrors `files.length` but computed from git. */
+  totalFiles: number;
+  totalAdditions: number;
+  totalDeletions: number;
+}
+
+export interface WorktreeGeneratedDescription {
+  markdown: string;
+}
+
 /**
  * Persisted record of a worktree whose auto-merge couldn't be auto-resolved
  * after a tab close. Surfaced in the topbar merge indicator until the user

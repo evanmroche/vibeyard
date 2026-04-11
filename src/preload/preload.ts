@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, WorktreeDiffResult, WorktreeGeneratedDescription, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 

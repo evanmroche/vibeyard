@@ -660,6 +660,191 @@
   padding: 8px 0;
 }
 
+/* Worktree pending details modal */
+.worktree-pending-details-box {
+  min-width: 600px;
+  max-width: 760px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.worktree-pending-details-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.wpd-section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.wpd-section-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.wpd-stats {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.wpd-file-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+}
+
+.wpd-file-row {
+  display: grid;
+  grid-template-columns: 18px 1fr max-content;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.wpd-file-row:last-child {
+  border-bottom: none;
+}
+
+.wpd-file-status {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.wpd-file-added .wpd-file-status { color: #4ade80; }
+.wpd-file-deleted .wpd-file-status { color: #f87171; }
+.wpd-file-renamed .wpd-file-status,
+.wpd-file-copied .wpd-file-status { color: #fbbf24; }
+
+.wpd-file-path {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wpd-file-stats {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.wpd-file-adds { color: #4ade80; }
+.wpd-file-dels { color: #f87171; }
+.wpd-file-binary { color: var(--text-muted); font-style: italic; }
+
+.wpd-toggle-patch {
+  margin-bottom: 8px;
+}
+
+.wpd-patch {
+  max-height: 340px;
+  overflow: auto;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-primary);
+  white-space: pre;
+}
+
+.wpd-patch-truncated {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.wpd-loading,
+.wpd-generating {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.wpd-error {
+  font-size: 11px;
+  color: var(--accent);
+  padding: 8px 0;
+}
+
+.wpd-error-detail {
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+.wpd-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.wpd-summary-output {
+  padding: 10px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.wpd-summary-output h1,
+.wpd-summary-output h2,
+.wpd-summary-output h3 {
+  margin-top: 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.wpd-summary-output h1:first-child,
+.wpd-summary-output h2:first-child {
+  margin-top: 0;
+}
+
+.wpd-summary-output ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.wpd-summary-output p {
+  margin: 6px 0;
+}
+
+.wpd-summary-output code {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  background: var(--bg-tertiary);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
 .config-empty {
   padding: 4px 12px 4px 20px;
   font-size: 11px;

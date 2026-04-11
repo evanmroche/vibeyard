@@ -46,11 +46,20 @@ function renderFileContent(content: string): HTMLElement {
   return wrapper;
 }
 
+/**
+ * Parse markdown and return DOMPurify-sanitized HTML. Exported so other
+ * components (e.g. the worktree pending-details modal) can reuse the same
+ * safe markdown pipeline instead of rolling their own.
+ */
+export function sanitizeMarkdown(content: string): string {
+  const rawHtml = marked.parse(content, { async: false }) as string;
+  return DOMPurify.sanitize(rawHtml);
+}
+
 function renderMarkdownContent(content: string): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'file-reader-content file-reader-markdown';
-  const rawHtml = marked.parse(content, { async: false }) as string;
-  wrapper.innerHTML = DOMPurify.sanitize(rawHtml);
+  wrapper.innerHTML = sanitizeMarkdown(content);
   return wrapper;
 }
 

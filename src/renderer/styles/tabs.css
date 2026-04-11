@@ -261,6 +261,22 @@
   min-width: 280px;
   max-width: 420px;
   padding: 4px 0;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.worktree-merge-dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.worktree-merge-dropdown::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.worktree-merge-dropdown::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .worktree-merge-dropdown .group-header {
