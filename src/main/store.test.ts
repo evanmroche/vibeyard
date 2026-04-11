@@ -12,7 +12,7 @@ vi.mock('os', () => ({
 }));
 
 import * as fs from 'fs';
-import { loadState, saveState, flushState, saveStateSync } from './store';
+import { loadState, saveState, flushState, saveStateSync, _resetForTesting } from './store';
 import type { PersistedState } from './store';
 
 const mockExistsSync = vi.mocked(fs.existsSync);
@@ -30,6 +30,7 @@ const DEFAULT_STATE: PersistedState = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
+  _resetForTesting();
 });
 
 afterEach(() => {
@@ -38,7 +39,11 @@ afterEach(() => {
 
 describe('loadState', () => {
   it('returns default state when file does not exist', () => {
-    mockExistsSync.mockReturnValue(false);
+    mockReadFileSync.mockImplementation(() => {
+      const err = new Error('ENOENT') as NodeJS.ErrnoException;
+      err.code = 'ENOENT';
+      throw err;
+    });
     expect(loadState()).toEqual(DEFAULT_STATE);
   });
 
@@ -64,6 +69,42 @@ describe('loadState', () => {
     mockExistsSync.mockReturnValue(true);
     mockReadFileSync.mockReturnValue(JSON.stringify({ version: 99 }));
     expect(loadState()).toEqual(DEFAULT_STATE);
+  });
+});
+
+describe('loadState caching', () => {
+  it('does not re-read disk on second call', () => {
+    mockExistsSync.mockReturnValue(true);
+    mockReadFileSync.mockReturnValue(JSON.stringify(DEFAULT_STATE));
+    loadState();
+    loadState();
+    loadState();
+    expect(mockReadFileSync).toHaveBeenCalledOnce();
+  });
+
+  it('returns the same reference on repeated calls', () => {
+    mockExistsSync.mockReturnValue(true);
+    mockReadFileSync.mockReturnValue(JSON.stringify(DEFAULT_STATE));
+    expect(loadState()).toBe(loadState());
+  });
+
+  it('saveState refreshes the cache for subsequent loadState', () => {
+    mockExistsSync.mockReturnValue(true);
+    mockReadFileSync.mockReturnValue(JSON.stringify(DEFAULT_STATE));
+    loadState();
+
+    const updated = { ...DEFAULT_STATE, activeProjectId: 'p1' };
+    saveState(updated);
+
+    expect(loadState()).toBe(updated);
+    expect(mockReadFileSync).toHaveBeenCalledOnce();
+  });
+
+  it('saveStateSync refreshes the cache', () => {
+    const updated = { ...DEFAULT_STATE, activeProjectId: 'p2' };
+    saveStateSync(updated);
+    expect(loadState()).toBe(updated);
+    expect(mockReadFileSync).not.toHaveBeenCalled();
   });
 });
 

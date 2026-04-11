@@ -9,6 +9,7 @@ const STATE_DIR = path.join(os.homedir(), '.vibeyard');
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let cachedState: PersistedState | null = null;
 
 function defaultState(): PersistedState {
   return {
@@ -20,9 +21,9 @@ function defaultState(): PersistedState {
 }
 
 export function loadState(): PersistedState {
+  if (cachedState) return cachedState;
   for (const file of [STATE_FILE, STATE_FILE + '.tmp']) {
     try {
-      if (!fs.existsSync(file)) continue;
       const raw = fs.readFileSync(file, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedState;
       if (parsed.version !== 1) continue;
@@ -30,13 +31,15 @@ export function loadState(): PersistedState {
       if (file !== STATE_FILE) {
         console.warn('Recovered state from temp file');
       }
+      cachedState = parsed;
       return parsed;
     } catch {
       continue;
     }
   }
   console.warn('No valid state file found, using defaults');
-  return defaultState();
+  cachedState = defaultState();
+  return cachedState;
 }
 
 /** Migrate legacy claudeSessionId fields to cliSessionId */
@@ -58,23 +61,30 @@ export function saveState(state: PersistedState): void {
   if (saveTimer) {
     clearTimeout(saveTimer);
   }
-  lastState = state;
+  cachedState = state;
   saveTimer = setTimeout(() => {
     writeStateAtomically(state);
     saveTimer = null;
   }, 300);
 }
 
-let lastState: PersistedState | null = null;
-
 export function flushState(): void {
-  if (lastState) {
-    saveStateSync(lastState);
+  if (cachedState) {
+    saveStateSync(cachedState);
   }
 }
 
 export function saveStateSync(state: PersistedState): void {
+  cachedState = state;
   writeStateAtomically(state);
+}
+
+export function _resetForTesting(): void {
+  cachedState = null;
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
 }
 
 function writeStateAtomically(state: PersistedState): void {
