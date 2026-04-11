@@ -282,6 +282,14 @@ export interface Preferences {
    */
   worktreeGuardrail?: boolean;
   /**
+   * When true (default), new session worktrees get an absolute symlink from
+   * `node_modules` → `<project>/node_modules` so the session can run
+   * commands immediately without reinstalling deps. Gated on the target
+   * being gitignored in the worktree. Only meaningful when
+   * `worktreePerSession` is also on.
+   */
+  worktreeLinkNodeModules?: boolean;
+  /**
    * When true (default), a preserved worktree is auto-removed from the
    * topbar the moment its underlying merge actually succeeds. Turn off to
    * keep an audit trail: resolved records stay in a muted "Resolved ✓"

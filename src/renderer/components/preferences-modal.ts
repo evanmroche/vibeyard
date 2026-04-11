@@ -257,6 +257,25 @@ export function showPreferencesModal(): void {
       guardrailRow.appendChild(guardrailCheckbox);
       content.appendChild(guardrailRow);
 
+      const linkModulesRow = document.createElement('div');
+      linkModulesRow.className = 'modal-toggle-field';
+
+      const linkModulesLabel = document.createElement('label');
+      linkModulesLabel.htmlFor = 'pref-worktree-link-node-modules';
+      linkModulesLabel.textContent = 'Symlink node_modules into new worktrees (skip reinstall)';
+
+      const linkModulesCheckbox = document.createElement('input');
+      linkModulesCheckbox.type = 'checkbox';
+      linkModulesCheckbox.id = 'pref-worktree-link-node-modules';
+      linkModulesCheckbox.checked = appState.preferences.worktreeLinkNodeModules !== false;
+      linkModulesCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeLinkNodeModules', linkModulesCheckbox.checked);
+      });
+
+      linkModulesRow.appendChild(linkModulesLabel);
+      linkModulesRow.appendChild(linkModulesCheckbox);
+      content.appendChild(linkModulesRow);
+
       const autoClearRow = document.createElement('div');
       autoClearRow.className = 'modal-toggle-field';
 
