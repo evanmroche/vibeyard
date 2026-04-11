@@ -7,18 +7,22 @@ const mocks = vi.hoisted(() => ({
     removePreservedWorktree: vi.fn(),
   },
   worktreeClose: vi.fn<() => Promise<unknown>>(),
+  mergeLogMarkAbandoned: vi.fn<() => Promise<unknown>>(),
 }));
 
 vi.mock('../state.js', () => ({
   appState: mocks.appState,
 }));
 
-// Stub window.vibeyard.worktree.close
+// Stub window.vibeyard.worktree.close + mergeLog.markAbandoned
 Object.defineProperty(globalThis, 'window', {
   value: {
     vibeyard: {
       worktree: {
         close: mocks.worktreeClose,
+      },
+      mergeLog: {
+        markAbandoned: mocks.mergeLogMarkAbandoned,
       },
     },
   },
@@ -45,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.appState.projects = [];
   mocks.worktreeClose.mockResolvedValue({ status: 'merged', reason: 'ok' });
+  mocks.mergeLogMarkAbandoned.mockResolvedValue({ ok: true });
 });
 
 describe('dismissPreservedWorktree', () => {
@@ -71,6 +76,13 @@ describe('dismissPreservedWorktree', () => {
     dismissPreservedWorktree(record());
     expect(mocks.appState.removePreservedWorktree).toHaveBeenCalledWith('orig-session');
     expect(mocks.worktreeClose).not.toHaveBeenCalled();
+    expect(mocks.mergeLogMarkAbandoned).not.toHaveBeenCalled();
+  });
+
+  it('marks the merge-log entry abandoned when dismissing', () => {
+    mocks.appState.projects = [{ id: 'p1', path: '/proj' } as ProjectRecord];
+    dismissPreservedWorktree(record());
+    expect(mocks.mergeLogMarkAbandoned).toHaveBeenCalledWith('/proj', 'orig-session');
   });
 
   it('still removes the record even if worktree.close rejects', async () => {

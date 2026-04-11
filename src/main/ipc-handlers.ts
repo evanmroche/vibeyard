@@ -424,6 +424,21 @@ export function registerIpcHandlers(): void {
     return isWorktreeEmpty(resolved, baseBranch);
   });
 
+  ipcMain.handle('mergeLog:markAbandoned', async (_event, projectPath: string, sessionId: string) => {
+    try {
+      const { readLog, writeLog } = await import('./merge-conflict-log-store');
+      const { markAbandoned } = await import('../shared/merge-conflict-log');
+      writeLog(
+        projectPath,
+        markAbandoned(readLog(projectPath), sessionId, new Date().toISOString()),
+      );
+      return { ok: true };
+    } catch (err) {
+      console.warn('[merge-log] markAbandoned IPC failed:', err);
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('worktree:rebaseSibling', (_event, worktreePath: string, branchName: string, baseBranch: string) =>
     rebaseSiblingWorktree(worktreePath, branchName, baseBranch)
   );

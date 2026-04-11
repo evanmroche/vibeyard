@@ -65,6 +65,9 @@ export interface VibeyardApi {
     isEmpty(projectPath: string, worktreePath: string, baseBranch: string): Promise<boolean>;
     summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
   };
+  mergeLog: {
+    markAbandoned(projectPath: string, sessionId: string): Promise<{ ok: boolean }>;
+  };
   update: {
     checkNow(): Promise<void>;
     install(): Promise<void>;

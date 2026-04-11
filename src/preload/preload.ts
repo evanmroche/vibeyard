@@ -96,6 +96,9 @@ export interface VibeyardApi {
      */
     summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
   };
+  mergeLog: {
+    markAbandoned(projectPath: string, sessionId: string): Promise<{ ok: boolean }>;
+  };
   update: {
     checkNow(): Promise<void>;
     install(): Promise<void>;
@@ -273,6 +276,10 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:isEmpty', projectPath, worktreePath, baseBranch),
     summarize: (worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId) =>
       ipcRenderer.invoke('worktree:summarize', worktreePath, worktreeBranch, baseBranch, providerId || 'claude'),
+  },
+  mergeLog: {
+    markAbandoned: (projectPath: string, sessionId: string) =>
+      ipcRenderer.invoke('mergeLog:markAbandoned', projectPath, sessionId),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),
