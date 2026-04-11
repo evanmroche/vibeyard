@@ -11,6 +11,9 @@ import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree } from './worktree-manager';
+import { resolveAllowedWorktreePath } from './git-runner';
+import { getWorktreeDiff } from './worktree-diff';
+import { generateWorktreeDescription, cancelGeneration } from './worktree-description';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
 import { watchFile as watchFileForChanges, unwatchFile as unwatchFileForChanges, setFileWatcherWindow } from './file-watcher';
 import { registerMcpHandlers } from './mcp-ipc-handlers';
@@ -380,27 +383,52 @@ export function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('worktree:getConflictFiles', (_event, projectPath: string, worktreePath: string) => {
-    // Same safety check as worktree:reveal: refuse paths outside the
-    // project's own .vibeyard-worktrees/ container.
-    const resolvedProject = path.resolve(projectPath);
-    const resolvedWorktree = path.resolve(worktreePath);
-    const allowedPrefix = resolvedProject + path.sep + '.vibeyard-worktrees' + path.sep;
-    if (!resolvedWorktree.startsWith(allowedPrefix)) {
-      return Promise.resolve<string[]>([]);
-    }
-    return getConflictFiles(resolvedWorktree);
+    const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
+    if (!resolved) return Promise.resolve<string[]>([]);
+    return getConflictFiles(resolved);
   });
 
   ipcMain.handle('worktree:reveal', (_event, projectPath: string, worktreePath: string) => {
-    // Only allow paths under <projectPath>/.vibeyard-worktrees/ — refuses
-    // arbitrary filesystem reveals from the renderer.
-    const resolvedProject = path.resolve(projectPath);
-    const resolvedWorktree = path.resolve(worktreePath);
-    const allowedPrefix = resolvedProject + path.sep + '.vibeyard-worktrees' + path.sep;
-    if (!resolvedWorktree.startsWith(allowedPrefix)) {
-      return Promise.resolve('not allowed');
-    }
-    return shell.openPath(resolvedWorktree);
+    const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
+    if (!resolved) return Promise.resolve('not allowed');
+    return shell.openPath(resolved);
+  });
+
+  ipcMain.handle('worktree:getDiff', async (_event, projectPath: string, worktreePath: string, baseBranch: string) => {
+    const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
+    if (!resolved) throw new Error('not allowed');
+    return getWorktreeDiff(resolved, baseBranch);
+  });
+
+  ipcMain.handle('worktree:generateDescription', async (
+    _event,
+    projectPath: string,
+    worktreePath: string,
+    baseBranch: string,
+    branchName: string,
+    requestId: string,
+    diffText?: string,
+  ) => {
+    const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
+    if (!resolved) throw new Error('not allowed');
+    // Prefer the cached diff the renderer already has (from its earlier
+    // worktree:getDiff call) so we don't re-run git on every Generate click.
+    // Fallback to running git ourselves if the renderer didn't pass one —
+    // e.g. a caller that hasn't opened the Changes section yet.
+    const patch = diffText ?? (await getWorktreeDiff(resolved, baseBranch)).patch;
+    return generateWorktreeDescription({
+      worktreePath: resolved,
+      branchName,
+      baseBranch,
+      diffText: patch,
+      requestId,
+    });
+  });
+
+  // Fire-and-forget so the renderer can cancel without waiting for a reply —
+  // matches how other transient side-effects (pty:write, fs:watchFile) are wired.
+  ipcMain.on('worktree:cancelGenerateDescription', (_event, requestId: string) => {
+    cancelGeneration(requestId);
   });
 
   ipcMain.handle('pty:getCwd', (_event, sessionId: string) => getPtyCwd(sessionId));

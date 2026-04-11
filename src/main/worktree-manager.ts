@@ -1,40 +1,14 @@
-import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { getGitFiles } from './git-status';
 import { readDirSafe, fileExists } from './fs-utils';
+import { runGit, type GitRun } from './git-runner';
 
 export type { WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
-
-interface GitRun {
-  stdout: string;
-  stderr: string;
-}
-
-/**
- * Invoke git via execFile (never a shell form — arg array is safe by construction).
- * Resolves with stdout/stderr on success, rejects with the error on non-zero exit.
- */
-function runGit(cwd: string, args: string[], timeoutMs = 15000): Promise<GitRun> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err) {
-          // Attach stderr to the error for better diagnostics
-          (err as NodeJS.ErrnoException & { stderr?: string }).stderr = String(stderr || '');
-          reject(err);
-          return;
-        }
-        resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
-      }
-    );
-  });
-}
+export { runGit, resolveAllowedWorktreePath } from './git-runner';
+export type { GitRun } from './git-runner';
 
 /**
  * Best-effort version of runGit — never throws, returns null on failure.

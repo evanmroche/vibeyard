@@ -38,6 +38,7 @@ export const defaultPreferences: Preferences = {
   worktreeGuardrail: true,
   autoClearResolvedConflicts: true,
   autoDetectDevServer: true,
+  worktreeAiDescription: true,
   theme: 'midnight-red',
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
