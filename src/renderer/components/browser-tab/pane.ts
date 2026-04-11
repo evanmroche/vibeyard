@@ -61,7 +61,10 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
 
   const reloadBtn = document.createElement('button');
   reloadBtn.className = 'browser-nav-btn browser-reload-btn';
-  reloadBtn.textContent = '\u21BB';
+  const reloadGlyph = document.createElement('span');
+  reloadGlyph.className = 'browser-reload-glyph';
+  reloadGlyph.textContent = '\u21BB';
+  reloadBtn.appendChild(reloadGlyph);
   reloadBtn.title = 'Reload';
 
   const urlInput = document.createElement('input');
@@ -536,6 +539,13 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
     appState.updateSessionBrowserTabUrl(sessionId, e.url);
     if (instance.flowMode) recordNavigationStep(e.url);
   }) as EventListener);
+
+  webview.addEventListener('did-start-loading', () => {
+    reloadBtn.classList.add('loading');
+  });
+  webview.addEventListener('did-stop-loading', () => {
+    reloadBtn.classList.remove('loading');
+  });
 
   webview.addEventListener('ipc-message', ((e: CustomEvent) => {
     if (e.channel === 'element-selected') {

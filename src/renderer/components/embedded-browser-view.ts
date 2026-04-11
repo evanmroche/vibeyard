@@ -4,8 +4,9 @@ import { findLinkedBrowserTab } from '../state/sessions.js';
 
 /**
  * Tracks which CLI sessions currently have their embedded browser view
- * showing (instead of the terminal). Keyed by CLI session id. Only
- * applies in tab mode — split/swarm layouts always show terminals.
+ * showing (instead of the terminal). Keyed by CLI session id. Applies
+ * to tab, split, and swarm modes — in split/swarm the toggled session's
+ * terminal is swapped for its linked browser in the same grid cell.
  */
 const visibleCliSessionIds = new Set<string>();
 

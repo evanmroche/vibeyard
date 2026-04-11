@@ -54,6 +54,15 @@
   line-height: 26px;
 }
 
+.browser-reload-glyph {
+  display: inline-block;
+  line-height: 1;
+}
+
+.browser-reload-btn.loading .browser-reload-glyph {
+  animation: wmi-spin 1s linear infinite;
+}
+
 .browser-url-input {
   flex: 1;
   height: 26px;
