@@ -58,6 +58,9 @@
       "dist/preload/**/*",
       "dist/renderer/**/*"
     ],
+    "asarUnpack": [
+      "dist/main/main/worktree-guardrail/**"
+    ],
     "mac": {
       "target": [
         "dmg",
