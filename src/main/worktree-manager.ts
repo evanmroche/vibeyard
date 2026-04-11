@@ -100,11 +100,9 @@ function classifyDestructiveWip(stats: StagedDiffStats): string | null {
 }
 
 /**
- * Parse `git status --porcelain` output into a set of dirty paths. Handles
- * the rename form `R  old -> new` by adding both sides — a fast-forward
- * merge touches both paths when it swaps trees, so both count as "dirty"
- * for the overlap check below. Non-rename lines contribute their single
- * path. Empty lines are ignored.
+ * Parse `git status --porcelain` v1 into a set of dirty paths. Both sides
+ * of a rename row (`R  old -> new`) are included because a fast-forward
+ * read-tree swap touches both paths.
  */
 function parseDirtyPaths(porcelain: string): Set<string> {
   const paths = new Set<string>();
@@ -492,10 +490,10 @@ export async function closeSessionWorktree(
 
   if (projectHead === baseBranch) {
     // Base branch is checked out at the project root. `git merge --ff-only`
-    // is safe as long as the merge doesn't need to update any file that is
-    // currently dirty (or blocked by an untracked file) at the project root.
-    // Compute the overlap between the project-root dirty set and the files
-    // the merge would actually touch; only preserve when they intersect.
+    // is safe as long as no file the merge needs to update is currently dirty
+    // (or blocked by an untracked file), so preserve only when the two sets
+    // actually overlap — a bare `status.porcelain !== ''` check blocks the
+    // merge on unrelated WIP, which is the false positive this fixes.
     let dirtyPaths: Set<string>;
     try {
       const { stdout } = await runGit(projectPath, ['status', '--porcelain']);
