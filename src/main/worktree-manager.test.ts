@@ -533,17 +533,57 @@ describe('closeSessionWorktree', () => {
     ]);
   });
 
-  it('preserves when project root has uncommitted changes on base branch', async () => {
+  it('preserves when project root dirt overlaps with the session merge file set', async () => {
     mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, '');          // status (clean)
-    queueResponse(null, '1\n');       // rev-list
-    queueResponse(null, '');          // merge baseBranch
-    queueResponse(null, 'main\n');    // symbolic-ref HEAD
-    queueResponse(null, ' M other.ts\n'); // project root status (dirty)
+    queueResponse(null, '');                // status (clean worktree)
+    queueResponse(null, '1\n');             // rev-list
+    queueResponse(null, '');                // merge baseBranch
+    queueResponse(null, 'main\n');          // symbolic-ref HEAD (project root)
+    queueResponse(null, ' M src/foo.ts\n'); // project root status (dirty — overlaps)
+    queueResponse(null, 'src/foo.ts\nsrc/bar.ts\n'); // diff --name-only (merge touches foo.ts)
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('preserved');
-    expect(result.reason).toContain('project root has uncommitted changes');
+    expect(result.reason).toContain('src/foo.ts');
+    expect(result.reason).toContain('conflict with this merge');
+  });
+
+  it('ff-merges when project root dirt does not overlap with the session merge', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                // status (clean worktree)
+    queueResponse(null, '1\n');             // rev-list
+    queueResponse(null, '');                // merge baseBranch
+    queueResponse(null, 'main\n');          // symbolic-ref HEAD (project root)
+    queueResponse(null, '?? scratch.md\n M unrelated.ts\n'); // project root dirty — no overlap
+    queueResponse(null, 'src/foo.ts\nsrc/bar.ts\n'); // diff --name-only (merge touches different files)
+    queueResponse(null, '');                // merge --ff-only
+    queueResponse(null, '');                // worktree remove
+    queueResponse(null, '');                // branch -D
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('merged');
+    expect(result.reason).toContain('1 commit merged into main');
+    // Confirm we actually ran the diff + ff-merge rather than bailing early.
+    const diffCall = calls.find(c => c.args[0] === 'diff' && c.args.includes('--name-only'));
+    expect(diffCall).toBeDefined();
+    expect(diffCall!.args).toEqual(['diff', '--name-only', '--no-renames', 'main..vibeyard/abc']);
+    expect(calls.some(c => c.args[0] === 'merge' && c.args.includes('--ff-only'))).toBe(true);
+  });
+
+  it('handles rename rows in project root status when computing overlap', async () => {
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                // status (clean worktree)
+    queueResponse(null, '1\n');             // rev-list
+    queueResponse(null, '');                // merge baseBranch
+    queueResponse(null, 'main\n');          // symbolic-ref HEAD
+    // Staged rename at the project root — both sides should count as dirty.
+    queueResponse(null, 'R  src/old.ts -> src/new.ts\n');
+    // Merge touches the NEW path → overlap detected.
+    queueResponse(null, 'src/new.ts\n');
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toContain('src/new.ts');
   });
 
   it('uses update-ref path (compare-and-swap) when base branch is not checked out in project root', async () => {
