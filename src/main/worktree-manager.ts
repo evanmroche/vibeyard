@@ -296,6 +296,29 @@ export async function createSessionWorktree(
 }
 
 /**
+ * Fails safe to `false` on any git error so callers default to the
+ * existing deferred-merge path rather than risk pruning something we
+ * couldn't measure.
+ */
+export async function isWorktreeEmpty(
+  worktreePath: string,
+  baseBranch: string,
+): Promise<boolean> {
+  try {
+    const status = await runGit(worktreePath, ['status', '--porcelain']);
+    if (status.stdout.trim().length > 0) return false;
+    const ahead = await runGit(worktreePath, [
+      'rev-list',
+      '--count',
+      `${baseBranch}..HEAD`,
+    ]);
+    return (parseInt(ahead.stdout.trim(), 10) || 0) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Close a per-session worktree: auto-commit any WIP, merge into base branch,
  * and prune both the worktree and the branch. On any merge conflict — OR if
  * the base branch can't be safely advanced — the worktree is preserved on

@@ -87,6 +87,7 @@ export interface VibeyardApi {
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
+    isEmpty(projectPath: string, worktreePath: string, baseBranch: string): Promise<boolean>;
     /**
      * Ask the session's CLI provider (in headless mode) to synthesize a
      * short display name from the worktree's commits. Returns the
@@ -268,6 +269,8 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
     getConflictFiles: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:getConflictFiles', projectPath, worktreePath),
+    isEmpty: (projectPath: string, worktreePath: string, baseBranch: string) =>
+      ipcRenderer.invoke('worktree:isEmpty', projectPath, worktreePath, baseBranch),
     summarize: (worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId) =>
       ipcRenderer.invoke('worktree:summarize', worktreePath, worktreeBranch, baseBranch, providerId || 'claude'),
   },

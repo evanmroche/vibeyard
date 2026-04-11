@@ -62,6 +62,7 @@ export interface VibeyardApi {
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
+    isEmpty(projectPath: string, worktreePath: string, baseBranch: string): Promise<boolean>;
     summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
   };
   update: {

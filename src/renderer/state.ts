@@ -42,6 +42,7 @@ import {
   updateSessionCliIdImpl,
   updateSessionWorktreeImpl,
   clearSessionWorktreeImpl,
+  clearClosedTabWorktreeImpl,
   removeRecentlyClosedTabImpl,
   updateSessionCostImpl,
   updateSessionContextImpl,
@@ -475,6 +476,10 @@ class AppState {
 
   clearSessionWorktree(projectId: string, sessionId: string): void {
     clearSessionWorktreeImpl(this, projectId, sessionId);
+  }
+
+  clearClosedTabWorktree(projectId: string, originalSessionId: string): void {
+    clearClosedTabWorktreeImpl(this, projectId, originalSessionId);
   }
 
   removeRecentlyClosedTab(projectId: string, originalSessionId: string): void {

@@ -180,12 +180,28 @@ export function updateSessionWorktreeImpl(
 }
 
 /**
- * Strip worktree fields from an active session after a manual merge has
- * pruned the worktree on disk. The session record stays alive so the
- * terminal pane can keep running — its cwd still points at the now-gone
- * worktree path, so the user will need to restart the tab to continue in
- * the project root. Emits `session-changed` so the tab bar drops any
- * worktree-related badges.
+ * Strip the three worktree fields from any session-shaped record. Returns
+ * true if anything was actually removed so callers can decide whether to
+ * persist + emit. Central so the field list only lives in one place.
+ */
+function stripWorktreeFields(s: SessionRecord): boolean {
+  if (
+    s.worktreePath === undefined
+    && s.worktreeBranch === undefined
+    && s.worktreeBaseBranch === undefined
+  ) {
+    return false;
+  }
+  delete s.worktreePath;
+  delete s.worktreeBranch;
+  delete s.worktreeBaseBranch;
+  return true;
+}
+
+/**
+ * The session record stays alive so the terminal pane can keep running —
+ * its cwd still points at the now-gone worktree path, so the user will
+ * need to restart the tab to continue in the project root.
  */
 export function clearSessionWorktreeImpl(
   ctx: StateContext,
@@ -195,18 +211,28 @@ export function clearSessionWorktreeImpl(
   const project = ctx.state.projects.find((p) => p.id === projectId);
   const session = project?.sessions.find((s) => s.id === sessionId);
   if (!session) return;
-  if (
-    session.worktreePath === undefined
-    && session.worktreeBranch === undefined
-    && session.worktreeBaseBranch === undefined
-  ) {
-    return;
-  }
-  delete session.worktreePath;
-  delete session.worktreeBranch;
-  delete session.worktreeBaseBranch;
+  if (!stripWorktreeFields(session)) return;
   ctx.persist();
   ctx.emit('session-changed');
+}
+
+/**
+ * The snapshot itself stays so the user can still reopen the tab — it
+ * just won't appear in the "Pending merge" dropdown anymore.
+ */
+export function clearClosedTabWorktreeImpl(
+  ctx: StateContext,
+  projectId: string,
+  originalSessionId: string,
+): void {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  const entry = project?.recentlyClosedTabs?.find(
+    (e) => e.session.id === originalSessionId,
+  );
+  if (!entry) return;
+  if (!stripWorktreeFields(entry.session)) return;
+  ctx.persist();
+  ctx.emit('recently-closed-changed', projectId);
 }
 
 /**
