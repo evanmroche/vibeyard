@@ -367,9 +367,10 @@ export function registerIpcHandlers(): void {
     return shell.openPath(fullPath);
   });
 
-  ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) =>
-    createSessionWorktree(projectPath, sessionId, sessionName)
-  );
+  ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) => {
+    const linkNodeModules = loadState().preferences?.worktreeLinkNodeModules !== false;
+    return createSessionWorktree(projectPath, sessionId, sessionName, { linkNodeModules });
+  });
 
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
     closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
