@@ -15,3 +15,6 @@ Pipfile.lock
 *.min.css
 *.bundle.js
 *.generated.*
+
+# Vendored data snapshots (bundled runtime assets, not code)
+assets/model-pricing.json

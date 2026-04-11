@@ -42,6 +42,16 @@ export function runGit(
 }
 
 /**
+ * Extract a user-facing message from a failed `runGit` error. Prefers the
+ * `stderr` field attached by `runGit`, then falls back to `.message`, then
+ * to the given fallback. Trimmed.
+ */
+export function extractGitError(err: unknown, fallback = 'git command failed'): string {
+  const e = err as (NodeJS.ErrnoException & { stderr?: string }) | undefined;
+  return (e?.stderr || e?.message || fallback).trim();
+}
+
+/**
  * Resolve a user-supplied worktree path and verify it sits inside
  * `<projectPath>/.vibeyard-worktrees/`. Returns the resolved path on
  * success, or `null` if the path escapes the sandbox. Used by every IPC

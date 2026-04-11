@@ -36,6 +36,7 @@ export const defaultPreferences: Preferences = {
   autoTitleEnabled: true,
   worktreePerSession: false,
   worktreeGuardrail: true,
+  superYoloMode: false,
   worktreeLinkNodeModules: true,
   autoClearResolvedConflicts: true,
   autoDetectDevServer: true,
@@ -54,6 +55,7 @@ export const defaultPreferences: Preferences = {
   },
   topbarItems: {
     gitStatus: true,
+    syncRepo: true,
     help: true,
     usageStats: true,
     toggleTerminal: true,

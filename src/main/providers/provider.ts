@@ -7,7 +7,7 @@ export interface CliProvider {
   resolveBinaryPath(): string;
   validatePrerequisites(): { ok: boolean; message: string };
   buildEnv(sessionId: string, baseEnv: Record<string, string>): Record<string, string>;
-  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string }): string[];
+  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string; superYolo?: boolean }): string[];
   installHooks(win?: BrowserWindow | null): Promise<void>;
   installStatusScripts(): void;
   cleanup(): void;

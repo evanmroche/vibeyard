@@ -44,7 +44,7 @@ vi.mock('../claude-cli', () => ({
 
 import * as fs from 'fs';
 import { execSync, execFile } from 'child_process';
-import { ClaudeProvider, _resetCachedPath } from './claude-provider';
+import { ClaudeProvider, _resetCachedPath, resolveGuardrailHookPath } from './claude-provider';
 
 const mockExistsSync = vi.mocked(fs.existsSync);
 const mockExecSync = vi.mocked(execSync);
@@ -191,6 +191,33 @@ describe('buildArgs', () => {
   it('passes initialPrompt after session-id args', () => {
     const args = provider.buildArgs({ cliSessionId: 'sid-1', isResume: false, extraArgs: '', initialPrompt: 'fix the linter' });
     expect(args).toEqual(['--session-id', 'sid-1', 'fix the linter']);
+  });
+
+  it('appends --dangerously-skip-permissions when superYolo=true', () => {
+    const args = provider.buildArgs({ cliSessionId: null, isResume: false, extraArgs: '', superYolo: true });
+    expect(args).toEqual(['--dangerously-skip-permissions']);
+  });
+
+  it('does not append --dangerously-skip-permissions when superYolo is falsy', () => {
+    const args = provider.buildArgs({ cliSessionId: null, isResume: false, extraArgs: '' });
+    expect(args).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('places --dangerously-skip-permissions after session id and before initialPrompt', () => {
+    const args = provider.buildArgs({
+      cliSessionId: 'sid-1',
+      isResume: false,
+      extraArgs: '--debug',
+      initialPrompt: 'fix the linter',
+      superYolo: true,
+    });
+    expect(args).toEqual([
+      '--session-id',
+      'sid-1',
+      '--dangerously-skip-permissions',
+      'fix the linter',
+      '--debug',
+    ]);
   });
 });
 
@@ -389,6 +416,30 @@ describe('installWorktreeGuardrails', () => {
     expect(() => provider.installWorktreeGuardrails(opts)).not.toThrow();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
+  });
+});
+
+describe('resolveGuardrailHookPath', () => {
+  const sep = path.sep;
+  const asarFrom = `${sep}Applications${sep}Vibeyard.app${sep}Contents${sep}Resources${sep}app.asar${sep}dist${sep}main${sep}main${sep}providers`;
+  const unpackedExpected = `${sep}Applications${sep}Vibeyard.app${sep}Contents${sep}Resources${sep}app.asar.unpacked${sep}dist${sep}main${sep}main${sep}worktree-guardrail${sep}hook.js`;
+  const devFrom = `${sep}repo${sep}dist${sep}main${sep}main${sep}providers`;
+  const devExpected = `${sep}repo${sep}dist${sep}main${sep}main${sep}worktree-guardrail${sep}hook.js`;
+
+  it('rewrites app.asar to app.asar.unpacked when running from the packaged app', () => {
+    expect(resolveGuardrailHookPath(asarFrom)).toBe(unpackedExpected);
+  });
+
+  it('leaves the path unchanged in an unpacked dev build', () => {
+    expect(resolveGuardrailHookPath(devFrom)).toBe(devExpected);
+  });
+
+  it('does not touch paths that merely contain app.asar as a substring', () => {
+    // No separators around `app.asar` — should not be rewritten.
+    const weird = `${sep}tmp${sep}thisapp.asarish${sep}providers`;
+    expect(resolveGuardrailHookPath(weird)).toBe(
+      `${sep}tmp${sep}thisapp.asarish${sep}worktree-guardrail${sep}hook.js`,
+    );
   });
 });
 

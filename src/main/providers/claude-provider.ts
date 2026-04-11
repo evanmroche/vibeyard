@@ -33,6 +33,20 @@ function claudeProjectDir(cwd: string): string {
   return path.join(os.homedir(), '.claude', 'projects', encodeClaudeCwd(cwd));
 }
 
+/**
+ * In the packaged Electron app, `__dirname` lives inside `app.asar`, which is
+ * opaque to plain `node` invocations spawned by Claude Code from outside the
+ * Electron runtime. We ship the guardrail hook via `asarUnpack` so there's a
+ * real on-disk copy next to the archive; remap the path here. Dev/unpacked
+ * installs don't contain `/app.asar/` so this is a no-op for them.
+ */
+export function resolveGuardrailHookPath(fromDir: string = __dirname): string {
+  const raw = path.join(fromDir, '..', 'worktree-guardrail', 'hook.js');
+  const asarSegment = `${path.sep}app.asar${path.sep}`;
+  const unpackedSegment = `${path.sep}app.asar.unpacked${path.sep}`;
+  return raw.includes(asarSegment) ? raw.replace(asarSegment, unpackedSegment) : raw;
+}
+
 export class ClaudeProvider implements CliProvider {
   readonly meta: CliProviderMeta = {
     id: 'claude',
@@ -68,7 +82,7 @@ export class ClaudeProvider implements CliProvider {
     return env;
   }
 
-  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string }): string[] {
+  buildArgs(opts: { cliSessionId: string | null; isResume: boolean; extraArgs: string; initialPrompt?: string; cwd?: string; superYolo?: boolean }): string[] {
     const args: string[] = [];
     if (opts.cliSessionId) {
       if (opts.isResume) {
@@ -88,6 +102,9 @@ export class ClaudeProvider implements CliProvider {
       } else {
         args.push('--session-id', opts.cliSessionId);
       }
+    }
+    if (opts.superYolo) {
+      args.push('--dangerously-skip-permissions');
     }
     if (opts.initialPrompt) {
       args.push(opts.initialPrompt);
@@ -198,7 +215,7 @@ export class ClaudeProvider implements CliProvider {
    */
   installWorktreeGuardrails(opts: WorktreeContext): void {
     try {
-      const hookScriptPath = path.join(__dirname, '..', 'worktree-guardrail', 'hook.js');
+      const hookScriptPath = resolveGuardrailHookPath();
       const settingsDir = path.join(opts.worktreePath, '.claude');
       const settingsFile = path.join(settingsDir, 'settings.local.json');
 

@@ -2,6 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { BrowserWindow } from 'electron';
+import { isSuperYoloEnabled } from './super-yolo-cache';
+import { writePty } from './pty-manager';
+import { loadState, findSessionWorktreeContext } from './store';
 
 export const STATUS_DIR = path.join(os.tmpdir(), 'vibeyard');
 const STATUSLINE_SCRIPT = path.join(STATUS_DIR, process.platform === 'win32' ? 'statusline.cmd' : 'statusline.sh');
@@ -13,6 +16,28 @@ let pollInterval: ReturnType<typeof setInterval> | null = null;
 const lastMtimes = new Map<string, number>();
 const eventFileOffsets = new Map<string, number>();
 const knownSessionIds = new Set<string>();
+
+/** Per-session debounce for Super YOLO auto-injection. */
+const lastAutoInjectAt = new Map<string, number>();
+const SUPER_YOLO_DEBOUNCE_MS = 500;
+
+/**
+ * Called from `handleFileChange` when a session enters the `input` hook state.
+ * If Super YOLO is on and the session has a worktree, writes `/decide\r` to
+ * the PTY so the agent keeps running without stopping to ask the user. A
+ * 500ms debounce prevents a loop if `/decide` itself triggers another
+ * `input` hook immediately after.
+ */
+function maybeAutoDecide(sessionId: string): void {
+  if (!isSuperYoloEnabled()) return;
+  const now = Date.now();
+  const last = lastAutoInjectAt.get(sessionId) ?? 0;
+  if (now - last < SUPER_YOLO_DEBOUNCE_MS) return;
+  // Safety rail: only fire inside an isolated Vibeyard worktree.
+  if (!findSessionWorktreeContext(loadState(), sessionId)) return;
+  lastAutoInjectAt.set(sessionId, now);
+  writePty(sessionId, '/decide\r');
+}
 
 export function registerSession(sessionId: string): void {
   knownSessionIds.add(sessionId);
@@ -128,6 +153,9 @@ function handleFileChange(win: BrowserWindow, filename: string): void {
       if (content === 'working' || content === 'waiting' || content === 'completed' || content === 'input') {
         if (!win.isDestroyed()) {
           win.webContents.send('session:hookStatus', sessionId, content, hookName);
+        }
+        if (content === 'input') {
+          maybeAutoDecide(sessionId);
         }
       }
     } catch {
@@ -300,12 +328,14 @@ export function cleanupSessionStatus(sessionId: string): void {
     }
   }
   eventFileOffsets.delete(sessionId);
+  lastAutoInjectAt.delete(sessionId);
   unregisterSession(sessionId);
 }
 
 export function cleanupAll(): void {
   stopPolling();
   knownSessionIds.clear();
+  lastAutoInjectAt.clear();
   if (watcher) {
     watcher.close();
     watcher = null;
