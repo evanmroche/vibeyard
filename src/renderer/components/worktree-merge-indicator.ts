@@ -537,11 +537,25 @@ function openDropdown(): void {
   populateDropdown(el);
 
   const rect = indicatorEl.getBoundingClientRect();
-  el.style.left = `${rect.left}px`;
   el.style.top = `${rect.bottom + 4}px`;
+  // Position off-screen first so measurement doesn't flash, then clamp.
+  el.style.left = '-9999px';
 
   document.body.appendChild(el);
   dropdownEl = el;
+
+  // Clamp horizontally so the dropdown never clips past the right edge of
+  // the viewport. Prefer aligning the dropdown's right edge with the
+  // indicator's right edge when there isn't room to align left-to-left.
+  const margin = 8;
+  const dropdownWidth = el.offsetWidth;
+  const viewportWidth = document.documentElement.clientWidth;
+  let left = rect.left;
+  if (left + dropdownWidth + margin > viewportWidth) {
+    left = Math.max(margin, rect.right - dropdownWidth);
+  }
+  if (left < margin) left = margin;
+  el.style.left = `${left}px`;
 
   // Close on outside click. Defer attachment to next tick so the click that
   // opened the dropdown doesn't itself trigger close. Bail if the dropdown
