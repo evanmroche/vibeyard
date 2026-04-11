@@ -387,6 +387,24 @@ function attachNonCliPane(session: { id: string; type?: string; fileReaderLine?:
   }
 }
 
+/**
+ * 🌐 toggle: if the CLI session has its embedded browser view active,
+ * attach the linked browser pane into `target` in place of the terminal.
+ * The terminal instance is left alive behind it so toggling back is free.
+ */
+function tryAttachLinkedBrowser(
+  project: ProjectRecord,
+  cliSessionId: string,
+  target: HTMLElement,
+  inSplit: boolean,
+): boolean {
+  if (!isBrowserViewActive(cliSessionId)) return false;
+  const linkedBrowser = findLinkedHiddenBrowser(project, cliSessionId);
+  if (!linkedBrowser) return false;
+  attachNonCliPane(linkedBrowser, target, inSplit);
+  return true;
+}
+
 function renderTabMode(project: ProjectRecord): void {
   setContainerClass('');
   container.style.gridTemplateColumns = '';
@@ -401,18 +419,7 @@ function renderTabMode(project: ProjectRecord): void {
     return;
   }
 
-  // 🌐 toggle: swap the terminal pane out for its hidden linked browser,
-  // keeping the terminal instance alive behind it.
-  if (isBrowserViewActive(activeId)) {
-    const linkedBrowser = findLinkedHiddenBrowser(project, activeId);
-    if (linkedBrowser) {
-      if (!getBrowserTabInstance(linkedBrowser.id)) {
-        createBrowserTabPane(linkedBrowser.id, linkedBrowser.browserTabUrl);
-      }
-      attachNonCliPane(linkedBrowser, container, false);
-      return;
-    }
-  }
+  if (tryAttachLinkedBrowser(project, activeId, container, false)) return;
 
   attachToContainer(activeId, container);
   showPane(activeId, false);
@@ -439,6 +446,8 @@ function showPanes(project: ProjectRecord, target: HTMLElement = container): voi
       attachNonCliPane(session, target, true);
       continue;
     }
+
+    if (tryAttachLinkedBrowser(project, paneId, target, true)) continue;
 
     attachToContainer(paneId, target);
     showPane(paneId, true);
