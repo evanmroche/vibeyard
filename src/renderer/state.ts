@@ -41,6 +41,8 @@ import {
   setActiveSessionImpl,
   updateSessionCliIdImpl,
   updateSessionWorktreeImpl,
+  clearSessionWorktreeImpl,
+  removeRecentlyClosedTabImpl,
   updateSessionCostImpl,
   updateSessionContextImpl,
   updateSessionBrowserTabUrlImpl,
@@ -467,6 +469,14 @@ class AppState {
 
   updateSessionWorktree(projectId: string, sessionId: string, worktreePath: string, branch: string, baseBranch: string): void {
     updateSessionWorktreeImpl(this, projectId, sessionId, worktreePath, branch, baseBranch);
+  }
+
+  clearSessionWorktree(projectId: string, sessionId: string): void {
+    clearSessionWorktreeImpl(this, projectId, sessionId);
+  }
+
+  removeRecentlyClosedTab(projectId: string, originalSessionId: string): void {
+    removeRecentlyClosedTabImpl(this, projectId, originalSessionId);
   }
 
   hasSession(sessionId: string): boolean {

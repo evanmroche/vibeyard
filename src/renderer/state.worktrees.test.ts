@@ -11,7 +11,7 @@ vi.mock('./session-context.js', () => ({
 
 import { appState, _resetForTesting } from './state';
 import { getCost } from './session-cost.js';
-import { mockLoad, mockSave, resetUuidCounter } from './state.test-helpers';
+import { mockLoad, mockSave, resetUuidCounter, addProject } from './state.test-helpers';
 
 const mockGetCost = vi.mocked(getCost);
 
@@ -221,5 +221,90 @@ describe('preservedWorktrees', () => {
     const got = appState.getPreservedWorktrees();
     expect(got).toHaveLength(1);
     expect(got[0]).toEqual(mainWritten);
+  });
+});
+
+describe('clearSessionWorktree', () => {
+  it('strips worktree fields from an active session and emits session-changed', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'feature work')!;
+    appState.updateSessionWorktree(
+      project.id,
+      session.id,
+      '/proj/.vibeyard-worktrees/abc',
+      'vibeyard/abc-feature',
+      'main',
+    );
+    const cb = vi.fn();
+    appState.on('session-changed', cb);
+    mockSave.mockClear();
+
+    appState.clearSessionWorktree(project.id, session.id);
+
+    const p = appState.projects.find(p => p.id === project.id)!;
+    const s = p.sessions.find(s => s.id === session.id)!;
+    expect(s.worktreePath).toBeUndefined();
+    expect(s.worktreeBranch).toBeUndefined();
+    expect(s.worktreeBaseBranch).toBeUndefined();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
+  it('no-ops when the session already has no worktree fields', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'feature work')!;
+    mockSave.mockClear();
+    const cb = vi.fn();
+    appState.on('session-changed', cb);
+
+    appState.clearSessionWorktree(project.id, session.id);
+
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('no-ops when the session does not exist', () => {
+    const project = addProject();
+    mockSave.mockClear();
+    appState.clearSessionWorktree(project.id, 'ghost');
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeRecentlyClosedTab', () => {
+  it('removes a snapshot by its original session id', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'feature work')!;
+    // Attach a worktree so the close path still snapshots the session
+    appState.updateSessionWorktree(
+      project.id,
+      session.id,
+      '/proj/.vibeyard-worktrees/abc',
+      'vibeyard/abc-feature',
+      'main',
+    );
+    const origId = session.id;
+    appState.removeSession(project.id, session.id);
+
+    const pBefore = appState.projects.find(p => p.id === project.id)!;
+    expect(pBefore.recentlyClosedTabs).toHaveLength(1);
+
+    const cb = vi.fn();
+    appState.on('recently-closed-changed', cb);
+    mockSave.mockClear();
+
+    appState.removeRecentlyClosedTab(project.id, origId);
+
+    const pAfter = appState.projects.find(p => p.id === project.id)!;
+    expect(pAfter.recentlyClosedTabs).toHaveLength(0);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
+  it('no-ops when the snapshot is not found', () => {
+    const project = addProject();
+    mockSave.mockClear();
+    appState.removeRecentlyClosedTab(project.id, 'ghost');
+    expect(mockSave).not.toHaveBeenCalled();
   });
 });

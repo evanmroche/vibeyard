@@ -230,6 +230,10 @@
   color: var(--text-secondary);
 }
 
+#worktree-merge-indicator.pending {
+  color: var(--text-muted);
+}
+
 #worktree-merge-indicator.preserved {
   /* Intentionally not var(--accent) — the warning glyph must read as a
      warning in every theme (some themes' accent is blue/purple/cyan).
@@ -402,6 +406,15 @@
 
 .worktree-merge-dropdown .merge-row .action.dismiss:hover {
   color: var(--text-primary);
+}
+
+.worktree-merge-dropdown .merge-row.pending .session-name {
+  color: var(--text-primary);
+}
+
+.worktree-merge-dropdown .merge-row .action:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .worktree-merge-dropdown .merge-row.empty {

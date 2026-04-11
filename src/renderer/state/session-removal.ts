@@ -178,6 +178,57 @@ export function updateSessionWorktreeImpl(
   ctx.persist();
 }
 
+/**
+ * Strip worktree fields from an active session after a manual merge has
+ * pruned the worktree on disk. The session record stays alive so the
+ * terminal pane can keep running — its cwd still points at the now-gone
+ * worktree path, so the user will need to restart the tab to continue in
+ * the project root. Emits `session-changed` so the tab bar drops any
+ * worktree-related badges.
+ */
+export function clearSessionWorktreeImpl(
+  ctx: StateContext,
+  projectId: string,
+  sessionId: string,
+): void {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  const session = project?.sessions.find((s) => s.id === sessionId);
+  if (!session) return;
+  if (
+    session.worktreePath === undefined
+    && session.worktreeBranch === undefined
+    && session.worktreeBaseBranch === undefined
+  ) {
+    return;
+  }
+  delete session.worktreePath;
+  delete session.worktreeBranch;
+  delete session.worktreeBaseBranch;
+  ctx.persist();
+  ctx.emit('session-changed');
+}
+
+/**
+ * Drop a recently-closed tab snapshot (by original session id) after its
+ * worktree has been manually merged or can no longer be reopened usefully.
+ * No-op if the snapshot isn't found.
+ */
+export function removeRecentlyClosedTabImpl(
+  ctx: StateContext,
+  projectId: string,
+  originalSessionId: string,
+): void {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  if (!project?.recentlyClosedTabs?.length) return;
+  const before = project.recentlyClosedTabs.length;
+  project.recentlyClosedTabs = project.recentlyClosedTabs.filter(
+    (entry) => entry.session.id !== originalSessionId,
+  );
+  if (project.recentlyClosedTabs.length === before) return;
+  ctx.persist();
+  ctx.emit('recently-closed-changed', projectId);
+}
+
 export function updateSessionCostImpl(ctx: StateContext, sessionId: string, cost: CostInfo): void {
   const session = findSessionByIdImpl(ctx, sessionId);
   if (!session) return;

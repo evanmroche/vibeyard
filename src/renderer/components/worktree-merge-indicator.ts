@@ -1,14 +1,38 @@
 import { appState } from '../state.js';
-import type { PreservedWorktreeRecord } from '../../shared/types.js';
+import type { PreservedWorktreeRecord, ProviderId } from '../../shared/types.js';
 import {
   onChange as onMergeChange,
   getInFlight,
   hasInFlight,
   type InFlightMerge,
 } from '../worktree-merge-tracker.js';
+import { getStatus as getSessionStatus } from '../session-activity.js';
+import { performManualMerge } from '../worktree-merge-actions.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
 import { dismissPreservedWorktree } from './worktree-dismiss.js';
+
+/**
+ * A worktree known to exist but not yet merged. Surfaces in the "Pending
+ * merge" dropdown group alongside in-flight and preserved entries.
+ *
+ *  - 'active' rows come from open CLI sessions with `worktreePath` set.
+ *    Merging them keeps the tab alive (terminal stays attached) and the
+ *    user is asked to restart the tab to resume in the project root.
+ *  - 'snapshot' rows come from `project.recentlyClosedTabs`. Merging them
+ *    drops the snapshot entry on success (the tab is already gone).
+ */
+interface PendingMergeEntry {
+  origin: 'active' | 'snapshot';
+  sessionId: string;
+  sessionName: string;
+  providerId: ProviderId;
+  projectId: string;
+  projectPath: string;
+  worktreePath: string;
+  worktreeBranch: string;
+  worktreeBaseBranch: string;
+}
 
 /**
  * Topbar indicator that surfaces in-flight worktree merges and preserved
@@ -33,8 +57,9 @@ import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 const SPINNER_GLYPH = '\u25D0'; // ◐
 const WARNING_GLYPH = '\u26A0'; // ⚠
+const PENDING_GLYPH = '\u25CF'; // ●
 
-type IndicatorMode = 'hidden' | 'in-flight' | 'preserved';
+type IndicatorMode = 'hidden' | 'pending' | 'in-flight' | 'preserved';
 
 let indicatorEl: HTMLElement | null = null;
 let dropdownEl: HTMLElement | null = null;
@@ -44,6 +69,10 @@ let currentTitle = '';
 let offMergeChange: (() => void) | null = null;
 let offPreservedChange: (() => void) | null = null;
 let offStateLoaded: (() => void) | null = null;
+let offSessionAdded: (() => void) | null = null;
+let offSessionRemoved: (() => void) | null = null;
+let offSessionChanged: (() => void) | null = null;
+let offRecentlyClosedChanged: (() => void) | null = null;
 
 function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
   const span = document.createElement('span');
@@ -54,6 +83,57 @@ function makeGlyph(glyph: string, extraClass?: string): HTMLSpanElement {
 
 function getPreserved(): PreservedWorktreeRecord[] {
   return appState.getPreservedWorktrees();
+}
+
+/**
+ * Collect every worktree that *could* be merged right now — open sessions
+ * with a worktree, plus recently-closed tab snapshots that still carry
+ * worktree fields. Skips anything already surfaced under
+ * Preserved/In-flight so rows don't double up.
+ */
+function getPending(): PendingMergeEntry[] {
+  const inFlightIds = new Set(getInFlight().map(e => e.sessionId));
+  const preservedIds = new Set(getPreserved().map(r => r.sessionId));
+  const out: PendingMergeEntry[] = [];
+
+  // Defensive: tests may mock appState without a projects array.
+  const projects = appState.projects ?? [];
+  for (const project of projects) {
+    for (const session of project.sessions) {
+      if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) continue;
+      if (inFlightIds.has(session.id) || preservedIds.has(session.id)) continue;
+      out.push({
+        origin: 'active',
+        sessionId: session.id,
+        sessionName: session.name,
+        providerId: session.providerId ?? 'claude',
+        projectId: project.id,
+        projectPath: project.path,
+        worktreePath: session.worktreePath,
+        worktreeBranch: session.worktreeBranch,
+        worktreeBaseBranch: session.worktreeBaseBranch,
+      });
+    }
+
+    for (const entry of project.recentlyClosedTabs ?? []) {
+      const s = entry.session;
+      if (!s.worktreePath || !s.worktreeBranch || !s.worktreeBaseBranch) continue;
+      if (inFlightIds.has(s.id) || preservedIds.has(s.id)) continue;
+      out.push({
+        origin: 'snapshot',
+        sessionId: s.id,
+        sessionName: s.name,
+        providerId: s.providerId ?? 'claude',
+        projectId: project.id,
+        projectPath: project.path,
+        worktreePath: s.worktreePath,
+        worktreeBranch: s.worktreeBranch,
+        worktreeBaseBranch: s.worktreeBaseBranch,
+      });
+    }
+  }
+
+  return out;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -117,6 +197,7 @@ function renderIndicator(): void {
 
   const inFlight = getInFlight();
   const preserved = getPreserved();
+  const pending = getPending();
 
   let nextMode: IndicatorMode;
   let nextTitle = '';
@@ -126,6 +207,9 @@ function renderIndicator(): void {
   } else if (inFlight.length > 0) {
     nextMode = 'in-flight';
     nextTitle = `${inFlight.length} worktree merge${inFlight.length === 1 ? '' : 's'} in progress`;
+  } else if (pending.length > 0) {
+    nextMode = 'pending';
+    nextTitle = `${pending.length} worktree${pending.length === 1 ? '' : 's'} pending merge`;
   } else {
     nextMode = 'hidden';
   }
@@ -141,7 +225,7 @@ function renderIndicator(): void {
     currentMode = nextMode;
     currentTitle = nextTitle;
 
-    indicatorEl.classList.remove('hidden', 'in-flight', 'preserved');
+    indicatorEl.classList.remove('hidden', 'pending', 'in-flight', 'preserved');
     if (nextMode === 'hidden') {
       indicatorEl.replaceChildren();
       indicatorEl.classList.add('hidden');
@@ -149,11 +233,11 @@ function renderIndicator(): void {
     } else {
       indicatorEl.classList.add(nextMode);
       indicatorEl.title = nextTitle;
-      indicatorEl.replaceChildren(
-        nextMode === 'preserved'
-          ? makeGlyph(WARNING_GLYPH)
-          : makeGlyph(SPINNER_GLYPH, 'spinner'),
-      );
+      let glyph: HTMLSpanElement;
+      if (nextMode === 'preserved') glyph = makeGlyph(WARNING_GLYPH);
+      else if (nextMode === 'in-flight') glyph = makeGlyph(SPINNER_GLYPH, 'spinner');
+      else glyph = makeGlyph(PENDING_GLYPH);
+      indicatorEl.replaceChildren(glyph);
     }
   }
 
@@ -286,13 +370,95 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
   return row;
 }
 
+function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
+  const row = document.createElement('div');
+  row.className = `merge-row pending ${entry.origin}`;
+
+  // --- Top line: session name + origin chip ---
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'session-name';
+  nameEl.textContent = entry.sessionName;
+  top.appendChild(nameEl);
+  const chipLabel = entry.origin === 'active' ? 'Open tab' : 'Closed tab';
+  const chip = document.createElement('span');
+  chip.className = `status-chip ${entry.origin === 'active' ? 'resolving' : 'resolved'}`;
+  chip.textContent = chipLabel;
+  top.appendChild(chip);
+  row.appendChild(top);
+
+  // --- Reason / base branch line ---
+  const reasonEl = document.createElement('div');
+  reasonEl.className = 'reason';
+  reasonEl.textContent = `will merge into ${entry.worktreeBaseBranch}`;
+  row.appendChild(reasonEl);
+
+  // --- Metadata: worktree path ---
+  const metaEl = document.createElement('div');
+  metaEl.className = 'meta';
+  const pathEl = document.createElement('span');
+  pathEl.className = 'path';
+  pathEl.textContent = entry.worktreePath;
+  metaEl.appendChild(pathEl);
+  row.appendChild(metaEl);
+
+  // --- Actions row ---
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+
+  const mergeBtn = document.createElement('button');
+  mergeBtn.className = 'action fix';
+  mergeBtn.textContent = 'Merge now';
+  mergeBtn.title = entry.origin === 'active'
+    ? 'Commit any WIP and merge this session\u2019s worktree into the base branch'
+    : 'Merge this closed tab\u2019s worktree into the base branch';
+  mergeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const agentWasRunning = entry.origin === 'active'
+      && getSessionStatus(entry.sessionId) === 'working';
+    mergeBtn.disabled = true;
+    mergeBtn.textContent = 'Merging\u2026';
+    void performManualMerge({
+      projectId: entry.projectId,
+      projectPath: entry.projectPath,
+      sessionId: entry.sessionId,
+      sessionName: entry.sessionName,
+      providerId: entry.providerId,
+      worktreePath: entry.worktreePath,
+      worktreeBranch: entry.worktreeBranch,
+      worktreeBaseBranch: entry.worktreeBaseBranch,
+      agentWasRunning,
+      source: entry.origin === 'active' ? 'indicator-active' : 'indicator-snapshot',
+    });
+  });
+  actions.appendChild(mergeBtn);
+
+  const revealBtn = document.createElement('button');
+  revealBtn.className = 'action details';
+  revealBtn.textContent = 'Reveal';
+  revealBtn.title = 'Show the worktree directory in Finder';
+  revealBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.vibeyard.worktree
+      .reveal(entry.projectPath, entry.worktreePath)
+      .catch(err => console.warn('[worktree] reveal failed:', err));
+  });
+  actions.appendChild(revealBtn);
+
+  row.appendChild(actions);
+
+  return row;
+}
+
 function populateDropdown(el: HTMLElement): void {
   el.replaceChildren();
 
   const inFlight = getInFlight();
   const preserved = getPreserved();
+  const pending = getPending();
 
-  if (inFlight.length === 0 && preserved.length === 0) {
+  if (inFlight.length === 0 && preserved.length === 0 && pending.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'merge-row empty';
     empty.textContent = 'No worktree merges';
@@ -314,6 +480,14 @@ function populateDropdown(el: HTMLElement): void {
     header.textContent = `Conflicts (${preserved.length})`;
     el.appendChild(header);
     for (const entry of preserved) el.appendChild(buildPreservedRow(entry));
+  }
+
+  if (pending.length > 0) {
+    const header = document.createElement('div');
+    header.className = 'group-header';
+    header.textContent = `Pending merge (${pending.length})`;
+    el.appendChild(header);
+    for (const entry of pending) el.appendChild(buildPendingRow(entry));
   }
 }
 
@@ -349,7 +523,7 @@ function onIndicatorClick(e: MouseEvent): void {
   e.stopPropagation();
   if (dropdownEl) {
     closeDropdown();
-  } else if (hasInFlight() || getPreserved().length > 0) {
+  } else if (hasInFlight() || getPreserved().length > 0 || getPending().length > 0) {
     openDropdown();
   }
 }
@@ -376,24 +550,38 @@ export function initWorktreeMergeIndicator(): void {
   // first renderIndicator() below sees an empty preservedWorktrees. Re-render
   // once state-loaded fires so persisted conflicts surface on startup.
   offStateLoaded = appState.on('state-loaded', renderIndicator);
+  // Pending-merge visibility tracks session + recently-closed lifecycles.
+  // We subscribe broadly so the indicator wakes up whenever a worktree is
+  // created (session-added), torn down (session-removed / session-changed
+  // after a manual merge clears fields), or shuffled through the
+  // recently-closed stack.
+  offSessionAdded = appState.on('session-added', renderIndicator);
+  offSessionRemoved = appState.on('session-removed', renderIndicator);
+  offSessionChanged = appState.on('session-changed', renderIndicator);
+  offRecentlyClosedChanged = appState.on('recently-closed-changed', renderIndicator);
   renderIndicator();
 }
 
 /** @internal Test-only: reset module state, DOM, and listeners. */
 export function _resetForTesting(): void {
   closeDropdown();
-  if (offMergeChange) {
-    offMergeChange();
-    offMergeChange = null;
-  }
-  if (offPreservedChange) {
-    offPreservedChange();
-    offPreservedChange = null;
-  }
-  if (offStateLoaded) {
-    offStateLoaded();
-    offStateLoaded = null;
-  }
+  const offs: Array<(() => void) | null> = [
+    offMergeChange,
+    offPreservedChange,
+    offStateLoaded,
+    offSessionAdded,
+    offSessionRemoved,
+    offSessionChanged,
+    offRecentlyClosedChanged,
+  ];
+  for (const off of offs) if (off) off();
+  offMergeChange = null;
+  offPreservedChange = null;
+  offStateLoaded = null;
+  offSessionAdded = null;
+  offSessionRemoved = null;
+  offSessionChanged = null;
+  offRecentlyClosedChanged = null;
   if (indicatorEl) {
     indicatorEl.remove();
     indicatorEl = null;
