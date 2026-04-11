@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import type { Preferences } from '../../shared/types.js';
+import type { Preferences, GitWorktree, SessionRecord } from '../../shared/types.js';
 
 vi.mock('../state.js', () => ({
   appState: { on: vi.fn(), preferences: {}, activeProject: null },
@@ -55,11 +55,15 @@ vi.stubGlobal('document', {
 
 let computeTopbarVisibility: (items: Preferences['topbarItems'] | undefined) => Record<string, boolean>;
 let tabIdFromEventTarget: (target: Element) => string | null;
+let decideBranchSwitchAction: typeof import('./tab-bar.js').decideBranchSwitchAction;
+let displayNameForBranch: typeof import('./tab-bar.js').displayNameForBranch;
 
 beforeAll(async () => {
   const mod = await import('./tab-bar.js');
   computeTopbarVisibility = mod.computeTopbarVisibility;
   tabIdFromEventTarget = mod.tabIdFromEventTarget;
+  decideBranchSwitchAction = mod.decideBranchSwitchAction;
+  displayNameForBranch = mod.displayNameForBranch;
 });
 
 /**
@@ -115,6 +119,112 @@ describe('computeTopbarVisibility', () => {
     expect(vis['git-status']).toBe(false);
     expect(vis['btn-help']).toBe(true);
     expect(vis['btn-add-session']).toBe(true);
+  });
+});
+
+function fakeSession(overrides: Partial<SessionRecord> = {}): SessionRecord {
+  return {
+    id: overrides.id ?? 'sess-1',
+    name: overrides.name ?? 'session',
+    cliSessionId: null,
+    createdAt: '2026-04-11T00:00:00.000Z',
+    ...overrides,
+  } as SessionRecord;
+}
+
+function wtMap(entries: Array<{ branch: string; path: string }>): Map<string, GitWorktree> {
+  const m = new Map<string, GitWorktree>();
+  for (const e of entries) {
+    m.set(e.branch, { path: e.path, head: 'abc', branch: e.branch, isBare: false });
+  }
+  return m;
+}
+
+describe('decideBranchSwitchAction', () => {
+  it('focuses an existing session when its worktree owns the branch', () => {
+    const project = {
+      sessions: [
+        fakeSession({
+          id: 'live-1',
+          worktreePath: '/proj/.vibeyard-worktrees/abc',
+          worktreeBranch: 'vibeyard/abc-feature',
+        }),
+      ],
+    };
+    const map = wtMap([{ branch: 'vibeyard/abc-feature', path: '/proj/.vibeyard-worktrees/abc' }]);
+    expect(decideBranchSwitchAction(project, 'vibeyard/abc-feature', map)).toEqual({
+      kind: 'focus-session',
+      sessionId: 'live-1',
+    });
+  });
+
+  it('matches by worktreePath even when worktreeBranch is stale', () => {
+    const project = {
+      sessions: [
+        fakeSession({
+          id: 'live-1',
+          worktreePath: '/proj/.vibeyard-worktrees/abc',
+          // worktreeBranch deliberately unset / different
+        }),
+      ],
+    };
+    const map = wtMap([{ branch: 'vibeyard/abc-feature', path: '/proj/.vibeyard-worktrees/abc' }]);
+    expect(decideBranchSwitchAction(project, 'vibeyard/abc-feature', map)).toEqual({
+      kind: 'focus-session',
+      sessionId: 'live-1',
+    });
+  });
+
+  it('returns adopt-worktree when a worktree exists on disk but no session owns it', () => {
+    const project = { sessions: [] };
+    const map = wtMap([{ branch: 'vibeyard/abc-feature', path: '/proj/.vibeyard-worktrees/abc' }]);
+    expect(decideBranchSwitchAction(project, 'vibeyard/abc-feature', map)).toEqual({
+      kind: 'adopt-worktree',
+      worktreePath: '/proj/.vibeyard-worktrees/abc',
+      branchName: 'vibeyard/abc-feature',
+    });
+  });
+
+  it('returns checkout when no worktree owns the branch', () => {
+    const project = { sessions: [] };
+    const map = wtMap([]);
+    expect(decideBranchSwitchAction(project, 'feature-x', map)).toEqual({
+      kind: 'checkout',
+      branchName: 'feature-x',
+    });
+  });
+
+  it('ignores sessions whose worktree fields point at a different worktree', () => {
+    const project = {
+      sessions: [
+        fakeSession({
+          id: 'other',
+          worktreePath: '/proj/.vibeyard-worktrees/xyz',
+          worktreeBranch: 'vibeyard/xyz-other',
+        }),
+      ],
+    };
+    const map = wtMap([{ branch: 'vibeyard/abc-feature', path: '/proj/.vibeyard-worktrees/abc' }]);
+    expect(decideBranchSwitchAction(project, 'vibeyard/abc-feature', map)).toEqual({
+      kind: 'adopt-worktree',
+      worktreePath: '/proj/.vibeyard-worktrees/abc',
+      branchName: 'vibeyard/abc-feature',
+    });
+  });
+});
+
+describe('displayNameForBranch', () => {
+  it('strips the vibeyard/<id>- prefix', () => {
+    expect(displayNameForBranch('vibeyard/abc12345-feature-x')).toBe('feature-x');
+  });
+
+  it('passes through non-vibeyard branches unchanged', () => {
+    expect(displayNameForBranch('main')).toBe('main');
+    expect(displayNameForBranch('feature/login')).toBe('feature/login');
+  });
+
+  it('falls back to the original when stripping would leave an empty string', () => {
+    expect(displayNameForBranch('vibeyard/deadbeef')).toBe('vibeyard/deadbeef');
   });
 });
 
