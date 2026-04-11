@@ -344,6 +344,8 @@ export async function closeSessionWorktree(
   sessionName: string,
   providerId: ProviderId = 'claude',
   agentWasRunning = false,
+  sessionId: string = '',
+  parentPreservedSessionId?: string,
 ): Promise<WorktreeCloseResult> {
   // 1. Worktree gone? Clean up any orphan branch and skip.
   if (!fs.existsSync(worktreePath)) {
