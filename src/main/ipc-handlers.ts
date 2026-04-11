@@ -6,7 +6,7 @@ import { execSync } from 'child_process';
 import { spawnPty, spawnShellPty, writePty, resizePty, killPty, isSilencedExit, getPtyCwd } from './pty-manager';
 import { addMcpServer, removeMcpServer } from './claude-cli';
 import type { McpServerConfig } from './claude-cli';
-import { loadState, saveState, PersistedState } from './store';
+import { loadState, saveState, findSessionWorktreeContext, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
@@ -35,6 +35,8 @@ import {
   setEnabled as setSummaryWatcherEnabled,
 } from './worktree-summary-watcher';
 import { summarizeWorktree } from './worktree-summary';
+import { isSuperYoloEnabled, setSuperYoloEnabled } from './super-yolo-cache';
+export { isSuperYoloEnabled };
 
 /** Cached on every `store:save`; read on the PTY data hot path. */
 let autoDetectDevServerEnabled = true;
@@ -43,34 +45,9 @@ try {
   if (initial.preferences?.autoDetectDevServer === false) {
     autoDetectDevServerEnabled = false;
   }
+  setSuperYoloEnabled(initial.preferences?.superYoloMode === true);
   setSummaryWatcherEnabled(initial.preferences?.worktreeSummaries !== false);
 } catch { /* fall back to enabled default */ }
-
-/**
- * Walk the persisted store to find the session by id and build a
- * WorktreeContext from it. Returns null if the session isn't backed by a
- * Vibeyard worktree. Used by `pty:create` to thread env vars into the PTY
- * and to install the Claude Code guardrail hook.
- */
-function findWorktreeContext(
-  state: PersistedState,
-  sessionId: string,
-): import('./worktree-guardrail/env').WorktreeContext | null {
-  for (const project of state.projects) {
-    const session = project.sessions.find((s) => s.id === sessionId);
-    if (!session) continue;
-    if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
-      return null;
-    }
-    return {
-      worktreePath: session.worktreePath,
-      worktreeBranch: session.worktreeBranch,
-      baseBranch: session.worktreeBaseBranch,
-      projectPath: project.path,
-    };
-  }
-  return null;
-}
 
 /** Locate a session record in the persisted store by id. */
 function findSessionRecord(state: PersistedState, sessionId: string) {
@@ -159,7 +136,7 @@ export function registerIpcHandlers(): void {
     // install the PreToolUse guardrail into the worktree's .claude dir and
     // (b) thread VIBEYARD_* env vars into the PTY for the hook to read.
     const state = loadState();
-    const worktreeContext = findWorktreeContext(state, sessionId);
+    const worktreeContext = findSessionWorktreeContext(state, sessionId);
     const guardrailEnabled = state.preferences?.worktreeGuardrail !== false;
     if (worktreeContext && guardrailEnabled && providerId === 'claude') {
       provider.installWorktreeGuardrails?.(worktreeContext);
@@ -182,6 +159,10 @@ export function registerIpcHandlers(): void {
         });
       }
     }
+
+    // Super YOLO is hard-gated on worktrees: even if the renderer pref is stale,
+    // a session without a worktree context never gets --dangerously-skip-permissions.
+    const superYolo = isSuperYoloEnabled() && providerId === 'claude' && !!worktreeContext;
 
     spawnPty(
       sessionId,
@@ -214,7 +195,8 @@ export function registerIpcHandlers(): void {
           w.webContents.send('pty:exit', sessionId, exitCode, signal);
         }
       },
-      worktreeContext ?? undefined
+      worktreeContext ?? undefined,
+      superYolo,
     );
   });
 
@@ -287,6 +269,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('store:save', (_event, state: PersistedState) => {
     autoDetectDevServerEnabled = state.preferences?.autoDetectDevServer !== false;
+    setSuperYoloEnabled(state.preferences?.superYoloMode === true);
     setSummaryWatcherEnabled(state.preferences?.worktreeSummaries !== false);
     saveState(state);
   });

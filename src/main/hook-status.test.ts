@@ -25,7 +25,23 @@ vi.mock('electron', () => ({
   BrowserWindow: {},
 }));
 
+vi.mock('./pty-manager', () => ({
+  writePty: vi.fn(),
+}));
+
+vi.mock('./super-yolo-cache', () => ({
+  isSuperYoloEnabled: vi.fn().mockReturnValue(false),
+}));
+
+vi.mock('./store', () => ({
+  loadState: vi.fn().mockReturnValue({ projects: [], preferences: {} }),
+  findSessionWorktreeContext: vi.fn().mockReturnValue(null),
+}));
+
 import * as fs from 'fs';
+import { writePty } from './pty-manager';
+import { isSuperYoloEnabled } from './super-yolo-cache';
+import { loadState, findSessionWorktreeContext } from './store';
 import {
   installStatusLineScript,
   startWatching,
@@ -240,6 +256,110 @@ describe('hook-status', () => {
       watchCallback!('change', 'abc123.status');
 
       expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    describe('Super YOLO auto-inject on PermissionRequest:input', () => {
+      beforeEach(() => {
+        vi.mocked(writePty).mockClear();
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(false);
+        vi.mocked(loadState).mockReturnValue({ projects: [], preferences: {} } as any);
+        vi.mocked(findSessionWorktreeContext).mockReturnValue(null);
+      });
+
+      function stubSessionWithWorktree(_sessionId: string) {
+        vi.mocked(findSessionWorktreeContext).mockReturnValue({
+          worktreePath: '/proj/.vibeyard-worktrees/abc',
+          worktreeBranch: 'vibeyard/abc-test',
+          baseBranch: 'main',
+          projectPath: '/proj',
+        });
+      }
+
+      function stubSessionWithoutWorktree(_sessionId: string) {
+        vi.mocked(findSessionWorktreeContext).mockReturnValue(null);
+      }
+
+      it('writes /decide when pref on, session has worktree, and status is input', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('yolo-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(true);
+        stubSessionWithWorktree('yolo-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PermissionRequest:input');
+        watchCallback!('change', 'yolo-sess.status');
+
+        expect(writePty).toHaveBeenCalledWith('yolo-sess', '/decide\r');
+      });
+
+      it('does not write /decide when pref is off', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('yolo-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(false);
+        stubSessionWithWorktree('yolo-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PermissionRequest:input');
+        watchCallback!('change', 'yolo-sess.status');
+
+        expect(writePty).not.toHaveBeenCalled();
+      });
+
+      it('does not write /decide when session lacks a worktree (safety rail)', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('bare-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(true);
+        stubSessionWithoutWorktree('bare-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PermissionRequest:input');
+        watchCallback!('change', 'bare-sess.status');
+
+        expect(writePty).not.toHaveBeenCalled();
+      });
+
+      it('does not write /decide when status is not input', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('yolo-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(true);
+        stubSessionWithWorktree('yolo-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PostToolUse:working');
+        watchCallback!('change', 'yolo-sess.status');
+
+        expect(writePty).not.toHaveBeenCalled();
+      });
+
+      it('debounces rapid input events within 500ms', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('yolo-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(true);
+        stubSessionWithWorktree('yolo-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PermissionRequest:input');
+        watchCallback!('change', 'yolo-sess.status');
+        watchCallback!('change', 'yolo-sess.status');
+        watchCallback!('change', 'yolo-sess.status');
+
+        expect(writePty).toHaveBeenCalledTimes(1);
+      });
+
+      it('allows a second injection after the debounce window elapses', () => {
+        const win = createMockWin();
+        startWatching(win);
+        registerSession('yolo-sess');
+        vi.mocked(isSuperYoloEnabled).mockReturnValue(true);
+        stubSessionWithWorktree('yolo-sess');
+
+        vi.mocked(fs.readFileSync).mockReturnValue('PermissionRequest:input');
+        watchCallback!('change', 'yolo-sess.status');
+        vi.advanceTimersByTime(600);
+        watchCallback!('change', 'yolo-sess.status');
+
+        expect(writePty).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('resyncs all sessions on null filename', () => {

@@ -219,6 +219,32 @@ export function showPreferencesModal(): void {
       autoTitleRow.appendChild(autoTitleCheckbox);
       content.appendChild(autoTitleRow);
 
+      // Declared up-front so the worktreePerSession change handler (below) can
+      // toggle them; they're appended to `content` in visual order further down.
+      const superYoloRow = document.createElement('div');
+      superYoloRow.className = 'modal-toggle-field';
+
+      const superYoloLabel = document.createElement('label');
+      superYoloLabel.htmlFor = 'pref-super-yolo';
+      superYoloLabel.textContent = 'Super YOLO: let the agent run without permission prompts (dangerous)';
+
+      const superYoloCheckbox = document.createElement('input');
+      superYoloCheckbox.type = 'checkbox';
+      superYoloCheckbox.id = 'pref-super-yolo';
+      superYoloCheckbox.checked = appState.preferences.superYoloMode === true;
+      superYoloCheckbox.disabled = !(appState.preferences.worktreePerSession ?? false);
+      superYoloCheckbox.addEventListener('change', () => {
+        appState.setPreference('superYoloMode', superYoloCheckbox.checked);
+      });
+
+      superYoloRow.appendChild(superYoloLabel);
+      superYoloRow.appendChild(superYoloCheckbox);
+
+      const superYoloHint = document.createElement('div');
+      superYoloHint.textContent = "Enable 'Create a git worktree per session' first — Super YOLO only runs inside an isolated worktree.";
+      superYoloHint.style.cssText = 'font-size:11px;color:var(--text-muted);margin:-4px 0 8px 0;padding-left:2px;';
+      superYoloHint.style.display = (appState.preferences.worktreePerSession ?? false) ? 'none' : '';
+
       const worktreeRow = document.createElement('div');
       worktreeRow.className = 'modal-toggle-field';
 
@@ -232,6 +258,13 @@ export function showPreferencesModal(): void {
       worktreePerSessionCheckbox.checked = appState.preferences.worktreePerSession ?? false;
       worktreePerSessionCheckbox.addEventListener('change', () => {
         appState.setPreference('worktreePerSession', worktreePerSessionCheckbox.checked);
+        // Super YOLO is hard-gated on worktrees — turning worktrees off force-disables it.
+        if (!worktreePerSessionCheckbox.checked && appState.preferences.superYoloMode) {
+          appState.setPreference('superYoloMode', false);
+          superYoloCheckbox.checked = false;
+        }
+        superYoloCheckbox.disabled = !worktreePerSessionCheckbox.checked;
+        superYoloHint.style.display = worktreePerSessionCheckbox.checked ? 'none' : '';
       });
 
       worktreeRow.appendChild(worktreeLabel);
@@ -256,6 +289,9 @@ export function showPreferencesModal(): void {
       guardrailRow.appendChild(guardrailLabel);
       guardrailRow.appendChild(guardrailCheckbox);
       content.appendChild(guardrailRow);
+
+      content.appendChild(superYoloRow);
+      content.appendChild(superYoloHint);
 
       const linkModulesRow = document.createElement('div');
       linkModulesRow.className = 'modal-toggle-field';

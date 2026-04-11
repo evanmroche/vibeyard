@@ -90,7 +90,8 @@ export function spawnPty(
   initialPrompt: string | undefined,
   onData: (data: string) => void,
   onExit: (exitCode: number, signal?: number) => void,
-  worktreeContext?: WorktreeContext
+  worktreeContext?: WorktreeContext,
+  superYolo?: boolean,
 ): void {
   if (ptys.has(sessionId)) {
     // Silence the old PTY's exit event so it doesn't remove the new session
@@ -106,7 +107,7 @@ export function spawnPty(
     Object.assign(baseEnv, buildWorktreeEnv(worktreeContext));
   }
   const env = provider.buildEnv(sessionId, baseEnv);
-  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd });
+  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd, superYolo });
   const shell = provider.resolveBinaryPath();
 
   const ptyProcess = pty.spawn(shell, args, {

@@ -36,6 +36,7 @@ export const defaultPreferences: Preferences = {
   autoTitleEnabled: true,
   worktreePerSession: false,
   worktreeGuardrail: true,
+  superYoloMode: false,
   worktreeLinkNodeModules: true,
   autoClearResolvedConflicts: true,
   autoDetectDevServer: true,

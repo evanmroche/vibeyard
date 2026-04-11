@@ -318,6 +318,13 @@ export interface Preferences {
    */
   worktreeGuardrail?: boolean;
   /**
+   * When true, Vibeyard launches Claude Code with `--dangerously-skip-permissions`
+   * and auto-injects `/decide\r` into the PTY whenever the session enters
+   * the `input` hook state. Hard-gated on `worktreePerSession` so every YOLO
+   * session is contained inside an isolated worktree. Default off.
+   */
+  superYoloMode?: boolean;
+  /**
    * When true (default), new session worktrees get an absolute symlink from
    * `node_modules` → `<project>/node_modules` so the session can run
    * commands immediately without reinstalling deps. Gated on the target

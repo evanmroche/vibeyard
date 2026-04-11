@@ -192,6 +192,33 @@ describe('buildArgs', () => {
     const args = provider.buildArgs({ cliSessionId: 'sid-1', isResume: false, extraArgs: '', initialPrompt: 'fix the linter' });
     expect(args).toEqual(['--session-id', 'sid-1', 'fix the linter']);
   });
+
+  it('appends --dangerously-skip-permissions when superYolo=true', () => {
+    const args = provider.buildArgs({ cliSessionId: null, isResume: false, extraArgs: '', superYolo: true });
+    expect(args).toEqual(['--dangerously-skip-permissions']);
+  });
+
+  it('does not append --dangerously-skip-permissions when superYolo is falsy', () => {
+    const args = provider.buildArgs({ cliSessionId: null, isResume: false, extraArgs: '' });
+    expect(args).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('places --dangerously-skip-permissions after session id and before initialPrompt', () => {
+    const args = provider.buildArgs({
+      cliSessionId: 'sid-1',
+      isResume: false,
+      extraArgs: '--debug',
+      initialPrompt: 'fix the linter',
+      superYolo: true,
+    });
+    expect(args).toEqual([
+      '--session-id',
+      'sid-1',
+      '--dangerously-skip-permissions',
+      'fix the linter',
+      '--debug',
+    ]);
+  });
 });
 
 describe('getShiftEnterSequence', () => {
