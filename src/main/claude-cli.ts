@@ -293,6 +293,7 @@ with open(os.path.join(status_dir,sid+".events"),"a") as f:
     PostToolUseFailure: 'working',
     Stop: 'completed',
     StopFailure: 'waiting',
+    Notification: 'input',
     PermissionRequest: 'input',
   };
 
@@ -303,6 +304,7 @@ with open(os.path.join(status_dir,sid+".events"),"a") as f:
     PostToolUseFailure: 'tool_failure',
     Stop: 'stop',
     StopFailure: 'stop_failure',
+    Notification: 'notification',
     PermissionRequest: 'permission_request',
   };
 
@@ -332,7 +334,6 @@ with open(os.path.join(status_dir,sid+".events"),"a") as f:
     PermissionDenied: 'permission_denied',
     SubagentStart: 'subagent_start',
     SubagentStop: 'subagent_stop',
-    Notification: 'notification',
     PreCompact: 'pre_compact',
     PostCompact: 'post_compact',
     SessionEnd: 'session_end',

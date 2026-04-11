@@ -122,6 +122,18 @@ export function getStatus(sessionId: string): SessionStatus {
   return sessions.get(sessionId)?.status ?? 'idle';
 }
 
+/**
+ * Gate predicate shared by notification-desktop and notification-sound.
+ * Fires on any transition *into* 'input' (permission prompts / idle-prompts
+ * are time-critical and must notify regardless of prior state), plus the
+ * standard working → terminal transitions.
+ */
+export function shouldNotifyForStatus(prev: SessionStatus | undefined, status: SessionStatus): boolean {
+  if (status === 'input' && prev !== 'input') return true;
+  if (prev === 'working' && (status === 'waiting' || status === 'completed')) return true;
+  return false;
+}
+
 export function onChange(callback: StatusChangeCallback): () => void {
   listeners.push(callback);
   return () => {
