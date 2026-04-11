@@ -78,6 +78,7 @@ describe('computeTopbarVisibility', () => {
     const vis = computeTopbarVisibility(undefined);
     expect(vis).toEqual({
       'git-status': true,
+      'btn-sync-repo': true,
       'btn-help': true,
       'btn-usage-stats': true,
       'btn-toggle-terminal': true,
@@ -90,6 +91,7 @@ describe('computeTopbarVisibility', () => {
   it('maps each pref key to the correct element id', () => {
     const vis = computeTopbarVisibility({
       gitStatus: false,
+      syncRepo: true,
       help: true,
       usageStats: false,
       toggleTerminal: true,
@@ -98,6 +100,7 @@ describe('computeTopbarVisibility', () => {
       newSession: false,
     });
     expect(vis['git-status']).toBe(false);
+    expect(vis['btn-sync-repo']).toBe(true);
     expect(vis['btn-help']).toBe(true);
     expect(vis['btn-usage-stats']).toBe(false);
     expect(vis['btn-toggle-terminal']).toBe(true);

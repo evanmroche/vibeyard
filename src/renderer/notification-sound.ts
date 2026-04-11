@@ -1,5 +1,5 @@
 import { appState } from './state.js';
-import { onChange, type SessionStatus } from './session-activity.js';
+import { onChange, shouldNotifyForStatus, type SessionStatus } from './session-activity.js';
 
 const previousStatus = new Map<string, SessionStatus>();
 let audioCtx: AudioContext | null = null;
@@ -43,10 +43,23 @@ export function initNotificationSound(): void {
     const prev = previousStatus.get(sessionId);
     previousStatus.set(sessionId, status);
 
-    // Don't notify for the session the user is currently looking at
+    if (!appState.preferences.soundOnSessionWaiting) return;
+    if (!shouldNotifyForStatus(prev, status)) return;
+
+    // Suppress only when the user is actually looking at this session —
+    // a backgrounded app still chimes for its "active" tab.
     const activeId = appState.activeProject?.activeSessionId;
-    if (prev === 'working' && (status === 'waiting' || status === 'completed' || status === 'input') && appState.preferences.soundOnSessionWaiting && sessionId !== activeId) {
-      playNotificationSound();
-    }
+    if (sessionId === activeId && document.hasFocus()) return;
+
+    playNotificationSound();
   });
+
+  appState.on('session-removed', (data) => {
+    const sessionId = (data as { sessionId: string })?.sessionId;
+    if (sessionId) previousStatus.delete(sessionId);
+  });
+}
+
+export function _resetForTesting(): void {
+  previousStatus.clear();
 }

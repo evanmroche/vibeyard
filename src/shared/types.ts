@@ -374,6 +374,7 @@ export interface Preferences {
   /** Controls which items are visible in the topbar (`#tab-bar`). Each key defaults to true. */
   topbarItems?: {
     gitStatus: boolean;
+    syncRepo: boolean;
     help: boolean;
     usageStats: boolean;
     toggleTerminal: boolean;

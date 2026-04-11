@@ -150,6 +150,37 @@ describe('notification-desktop', () => {
     expect(notificationInstances).toHaveLength(0);
   });
 
+  it('should notify on waiting → input (permission prompt at session start)', () => {
+    // Fresh session goes straight from 'waiting' to 'input' — this is the
+    // case where Claude asks for a tool permission on its very first action.
+    initSession('bg-session');
+    setHookStatus('bg-session', 'input');
+
+    expect(notificationInstances).toHaveLength(1);
+    expect(notificationInstances[0].options.body).toBe('Background Session needs your input to continue');
+  });
+
+  it('should notify on waiting → input after an interrupt', () => {
+    initSession('bg-session');
+    setHookStatus('bg-session', 'working');
+    // Simulate user Escape: session-activity drops to 'waiting' with interrupted flag
+    setHookStatus('bg-session', 'waiting');
+    notificationInstances.length = 0; // clear the working→waiting chime
+    setHookStatus('bg-session', 'input');
+
+    expect(notificationInstances).toHaveLength(1);
+  });
+
+  it('should not re-notify on input → input', () => {
+    initSession('bg-session');
+    setHookStatus('bg-session', 'input');
+    expect(notificationInstances).toHaveLength(1);
+    // Second input hook in a row should not fire — setHookStatus dedupes,
+    // but belt-and-braces: the gate also ignores prev='input'.
+    setHookStatus('bg-session', 'input');
+    expect(notificationInstances).toHaveLength(1);
+  });
+
   it('should focus app and switch session on notification click', () => {
     const focusSpy = vi.fn();
     (globalThis as any).window = {

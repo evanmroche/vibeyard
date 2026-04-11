@@ -433,7 +433,7 @@ describe('installHooks', () => {
     expect(vibeyardHookCount).toBe(2);
   });
 
-  it('installs all 26 hook events (7 core + 19 inspector-only)', () => {
+  it('installs all 26 hook events (8 core + 18 inspector-only)', () => {
     mockReadFileSync.mockImplementation(() => { throw new Error('ENOENT'); });
 
     installHooks();
@@ -441,15 +441,15 @@ describe('installHooks', () => {
     const written = JSON.parse(String(mockWriteFileSync.mock.calls[0][1]));
     const hookEvents = Object.keys(written.hooks);
 
-    // Core 7 hooks
-    const coreEvents = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'StopFailure', 'PermissionRequest'];
+    // Core 8 hooks (status-bearing)
+    const coreEvents = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'StopFailure', 'Notification', 'PermissionRequest'];
     for (const event of coreEvents) {
       expect(hookEvents).toContain(event);
     }
 
     // Inspector-only 18 hooks
     const inspectorEvents = [
-      'PreToolUse', 'PermissionDenied', 'SubagentStart', 'SubagentStop', 'Notification',
+      'PreToolUse', 'PermissionDenied', 'SubagentStart', 'SubagentStop',
       'PreCompact', 'PostCompact', 'SessionEnd', 'TaskCreated', 'TaskCompleted',
       'WorktreeCreate', 'WorktreeRemove', 'CwdChanged', 'FileChanged',
       'ConfigChange', 'Elicitation', 'ElicitationResult', 'InstructionsLoaded',

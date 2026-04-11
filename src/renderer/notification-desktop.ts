@@ -1,5 +1,5 @@
 import { appState } from './state.js';
-import { onChange, type SessionStatus } from './session-activity.js';
+import { onChange, shouldNotifyForStatus, type SessionStatus } from './session-activity.js';
 import { getDisplayName } from '../shared/session-display.js';
 
 const previousStatus = new Map<string, SessionStatus>();
@@ -49,8 +49,7 @@ export function initNotificationDesktop(): void {
     previousStatus.set(sessionId, status);
 
     if (!appState.preferences.notificationsDesktop) return;
-    if (prev !== 'working') return;
-    if (status !== 'waiting' && status !== 'completed' && status !== 'input') return;
+    if (!shouldNotifyForStatus(prev, status)) return;
     if (document.hasFocus() && sessionId === appState.activeProject?.activeSessionId) return;
 
     showNotification(sessionId, status);

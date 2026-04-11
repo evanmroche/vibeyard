@@ -464,6 +464,7 @@ export function showPreferencesModal(): void {
       const items = appState.preferences.topbarItems ?? defaultPreferences.topbarItems!;
       const toggles: { key: keyof typeof items; label: string }[] = [
         { key: 'gitStatus', label: 'Git Status' },
+        { key: 'syncRepo', label: 'Sync Repo' },
         { key: 'help', label: 'Help' },
         { key: 'usageStats', label: 'Usage Stats' },
         { key: 'toggleTerminal', label: 'Toggle Terminal' },
@@ -476,6 +477,7 @@ export function showPreferencesModal(): void {
       const commitTopbarItems = () => {
         appState.setPreference('topbarItems', {
           gitStatus: checkboxes.gitStatus.checked,
+          syncRepo: checkboxes.syncRepo.checked,
           help: checkboxes.help.checked,
           usageStats: checkboxes.usageStats.checked,
           toggleTerminal: checkboxes.toggleTerminal.checked,

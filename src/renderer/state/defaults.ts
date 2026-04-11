@@ -55,6 +55,7 @@ export const defaultPreferences: Preferences = {
   },
   topbarItems: {
     gitStatus: true,
+    syncRepo: true,
     help: true,
     usageStats: true,
     toggleTerminal: true,
