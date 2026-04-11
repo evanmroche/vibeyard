@@ -17,6 +17,15 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
 
+  // A linked browser tab exists only to mirror this CLI session's dev
+  // server — cascade-close it so the browser doesn't outlive its reason.
+  const linkedBrowserIds = project.sessions
+    .filter((s) => s.type === 'browser-tab' && s.linkedCliSessionId === sessionId)
+    .map((s) => s.id);
+  for (const id of linkedBrowserIds) {
+    removeSessionImpl(ctx, projectId, id);
+  }
+
   const closedIndex = project.sessions.findIndex((s) => s.id === sessionId);
   if (closedIndex === -1) return;
   const session = project.sessions[closedIndex];
@@ -70,15 +79,6 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
         sessionName: session.name,
         providerId: session.providerId,
       };
-
-  // Unlink any sibling browser-tab sessions that were following this CLI
-  // session's dev server. We keep the browsers around — the user may still
-  // want whatever URL they had loaded — they just stop auto-updating.
-  for (const sibling of project.sessions) {
-    if (sibling.type === 'browser-tab' && sibling.linkedCliSessionId === sessionId) {
-      sibling.linkedCliSessionId = undefined;
-    }
-  }
 
   project.sessions.splice(closedIndex, 1);
   ctx.pruneNav(sessionId);

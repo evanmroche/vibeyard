@@ -267,6 +267,40 @@ describe('removeSession()', () => {
     appState.removeSession(project.id, session.id);
     expect(removedCb).toHaveBeenCalledWith(expect.objectContaining({ providerId: session.providerId }));
   });
+
+  it('cascade-closes linked browser-tab siblings when their CLI session is removed', () => {
+    const project = addProject();
+    const cli = appState.addSession(project.id, 'S1')!;
+    const browser = appState.findOrCreateLinkedBrowserTab(project.id, cli.id)!;
+    expect(browser.type).toBe('browser-tab');
+    expect(browser.linkedCliSessionId).toBe(cli.id);
+    expect(appState.activeProject!.sessions).toHaveLength(2);
+
+    const removedCb = vi.fn();
+    appState.on('session-removed', removedCb);
+    appState.removeSession(project.id, cli.id);
+
+    expect(appState.activeProject!.sessions).toHaveLength(0);
+    // Browser removal fires first (cascade runs before the CLI session is spliced).
+    const removedIds = removedCb.mock.calls.map((c) => (c[0] as { sessionId: string }).sessionId);
+    expect(removedIds).toEqual([browser.id, cli.id]);
+  });
+
+  it('does not touch unrelated browser-tab siblings when a CLI session is removed', () => {
+    const project = addProject();
+    const cliA = appState.addSession(project.id, 'A')!;
+    const cliB = appState.addSession(project.id, 'B')!;
+    const browserB = appState.findOrCreateLinkedBrowserTab(project.id, cliB.id)!;
+    expect(appState.activeProject!.sessions).toHaveLength(3);
+
+    appState.removeSession(project.id, cliA.id);
+
+    // cliA gone, cliB + its linked browser untouched.
+    const remaining = appState.activeProject!.sessions.map((s) => s.id);
+    expect(remaining).toContain(cliB.id);
+    expect(remaining).toContain(browserB.id);
+    expect(remaining).not.toContain(cliA.id);
+  });
 });
 
 describe('setActiveSession()', () => {
