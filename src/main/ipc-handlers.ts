@@ -10,6 +10,7 @@ import { loadState, saveState, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
+import { syncRepo } from './git-sync';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
 import { getWorktreeDiff } from './worktree-diff';
@@ -406,6 +407,10 @@ export function registerIpcHandlers(): void {
     const fullPath = path.join(projectPath, filePath);
     return shell.openPath(fullPath);
   });
+
+  ipcMain.handle('git:syncRepo', (_event, projectPath: string, liveBranches?: string[]) =>
+    syncRepo(projectPath, { liveBranches })
+  );
 
   ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) => {
     const linkNodeModules = loadState().preferences?.worktreeLinkNodeModules !== false;
