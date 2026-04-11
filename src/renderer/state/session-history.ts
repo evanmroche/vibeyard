@@ -1,5 +1,6 @@
 import type { ArchivedSession, ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
 import { getCost } from '../session-cost.js';
+import { getDisplayName } from '../../shared/session-display.js';
 import type { StateContext } from './defaults.js';
 
 /**
@@ -15,7 +16,7 @@ export function archiveSessionImpl(ctx: StateContext, project: ProjectRecord, se
   const costInfo = getCost(session.id);
   const archived: ArchivedSession = {
     id: crypto.randomUUID(),
-    name: session.name,
+    name: getDisplayName(session),
     providerId: (session.providerId || 'claude') as ProviderId,
     cliSessionId: session.cliSessionId,
     createdAt: session.createdAt,
