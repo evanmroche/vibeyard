@@ -88,3 +88,51 @@ export function clearSessionHistoryImpl(ctx: StateContext, projectId: string): v
   ctx.persist();
   ctx.emit('history-changed', projectId);
 }
+
+/**
+ * Patch worktree metadata onto an archived entry after the session's
+ * worktree close has resolved. Archive writes happen synchronously during
+ * session removal, but the branch tip SHA (and the final merged/preserved
+ * verdict) only becomes available after the async close in the main process,
+ * so this runs as a follow-up. Matched by `cliSessionId` because by the time
+ * this fires the renderer has already generated a fresh archived entry id.
+ *
+ * Silent no-op when no matching entry exists (e.g. session history was
+ * disabled at close time, or the entry has aged out of the 500-entry cap).
+ */
+export function updateHistoryWorktreeMetadataImpl(
+  ctx: StateContext,
+  projectId: string,
+  cliSessionId: string,
+  metadata: {
+    worktreeBranch?: string;
+    worktreeBaseBranch?: string;
+    worktreeTipSha?: string;
+    preservedSessionId?: string;
+  },
+): void {
+  const project = ctx.state.projects.find((p) => p.id === projectId);
+  if (!project?.sessionHistory) return;
+  const entry = project.sessionHistory.find((a) => a.cliSessionId === cliSessionId);
+  if (!entry) return;
+  let dirty = false;
+  if (metadata.worktreeBranch !== undefined && entry.worktreeBranch !== metadata.worktreeBranch) {
+    entry.worktreeBranch = metadata.worktreeBranch;
+    dirty = true;
+  }
+  if (metadata.worktreeBaseBranch !== undefined && entry.worktreeBaseBranch !== metadata.worktreeBaseBranch) {
+    entry.worktreeBaseBranch = metadata.worktreeBaseBranch;
+    dirty = true;
+  }
+  if (metadata.worktreeTipSha !== undefined && entry.worktreeTipSha !== metadata.worktreeTipSha) {
+    entry.worktreeTipSha = metadata.worktreeTipSha;
+    dirty = true;
+  }
+  if (metadata.preservedSessionId !== undefined && entry.preservedSessionId !== metadata.preservedSessionId) {
+    entry.preservedSessionId = metadata.preservedSessionId;
+    dirty = true;
+  }
+  if (!dirty) return;
+  ctx.persist();
+  ctx.emit('history-changed', projectId);
+}

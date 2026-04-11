@@ -22,6 +22,7 @@ import { scrollToGitPanel, focusCommitMessage } from './git-panel.js';
  */
 export interface PendingMergeEntry {
   sessionId: string;
+  cliSessionId: string | null;
   sessionName: string;
   providerId: ProviderId;
   projectId: string;
@@ -137,6 +138,7 @@ export function getPending(): PendingMergeEntry[] {
       if (inFlightIds.has(s.id) || preservedIds.has(s.id)) continue;
       out.push({
         sessionId: s.id,
+        cliSessionId: s.cliSessionId ?? null,
         sessionName: getDisplayName(s),
         providerId: s.providerId ?? 'claude',
         projectId: project.id,
@@ -450,6 +452,7 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
       projectId: entry.projectId,
       projectPath: entry.projectPath,
       sessionId: entry.sessionId,
+      cliSessionId: entry.cliSessionId,
       sessionName: entry.sessionName,
       providerId: entry.providerId,
       worktreePath: entry.worktreePath,

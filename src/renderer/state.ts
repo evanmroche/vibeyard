@@ -56,6 +56,7 @@ import {
   removeHistoryEntryImpl,
   toggleBookmarkImpl,
   clearSessionHistoryImpl,
+  updateHistoryWorktreeMetadataImpl,
 } from './state/session-history.js';
 import {
   toggleSwarmImpl,
@@ -452,8 +453,21 @@ class AppState {
     return (project?.recentlyClosedTabs?.length ?? 0) > 0;
   }
 
-  resumeFromHistory(projectId: string, archivedSessionId: string): SessionRecord | undefined {
+  resumeFromHistory(projectId: string, archivedSessionId: string): Promise<SessionRecord | undefined> {
     return resumeFromHistoryImpl(this, projectId, archivedSessionId);
+  }
+
+  updateHistoryWorktreeMetadata(
+    projectId: string,
+    cliSessionId: string,
+    metadata: {
+      worktreeBranch?: string;
+      worktreeBaseBranch?: string;
+      worktreeTipSha?: string;
+      preservedSessionId?: string;
+    },
+  ): void {
+    updateHistoryWorktreeMetadataImpl(this, projectId, cliSessionId, metadata);
   }
 
   setActiveSession(projectId: string, sessionId: string): void {

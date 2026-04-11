@@ -196,6 +196,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
     worktreeBaseBranch?: string;
     sessionName?: string;
     providerId?: import('../../shared/types').ProviderId;
+    cliSessionId?: string | null;
     evictedClosedTabs?: import('../../shared/types').ClosedTabSnapshot[];
   };
   const { sessionId } = payload;
@@ -233,6 +234,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
         projectId: payload.projectId,
         projectPath,
         sessionId,
+        cliSessionId: payload.cliSessionId ?? null,
         sessionName: payload.sessionName ?? 'session',
         providerId: payload.providerId ?? 'claude',
         worktreePath: payload.worktreePath,
@@ -286,6 +288,7 @@ async function onSessionRemoved(data: unknown): Promise<void> {
             projectId: payload.projectId,
             projectPath: evictProjectPath,
             sessionId: s.id,
+            cliSessionId: s.cliSessionId ?? null,
             sessionName: s.name,
             providerId: s.providerId ?? 'claude',
             worktreePath: s.worktreePath,

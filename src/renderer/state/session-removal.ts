@@ -62,13 +62,14 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   // worktree. For non-snapshotable sessions (and Fix sessions), pass fields
   // for immediate cleanup.
   const worktreeFields = shouldSnapshot
-    ? { sessionName: session.name, providerId: session.providerId }
+    ? { sessionName: session.name, providerId: session.providerId, cliSessionId: session.cliSessionId ?? null }
     : {
         worktreePath: session.worktreePath,
         worktreeBranch: session.worktreeBranch,
         worktreeBaseBranch: session.worktreeBaseBranch,
         sessionName: session.name,
         providerId: session.providerId,
+        cliSessionId: session.cliSessionId ?? null,
       };
 
   // Sibling browser-tab sessions following this CLI session's dev server:

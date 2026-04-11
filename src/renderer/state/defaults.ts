@@ -38,6 +38,7 @@ export const defaultPreferences: Preferences = {
   worktreeGuardrail: true,
   superYoloMode: false,
   worktreeLinkNodeModules: true,
+  worktreeReviveOnHistoryResume: true,
   autoClearResolvedConflicts: true,
   autoDetectDevServer: true,
   worktreeSummaries: true,

@@ -34,6 +34,12 @@ export interface PerformManualMergeInput {
    * it's the original session id stored on the snapshot.
    */
   sessionId: string;
+  /**
+   * CLI session id (if any) so the archived history entry can be updated
+   * with worktree metadata after the close resolves. Optional — when
+   * absent, history revival is skipped for this merge.
+   */
+  cliSessionId?: string | null;
   sessionName: string;
   providerId: ProviderId;
   worktreePath: string;
@@ -100,6 +106,25 @@ export async function performManualMerge(
   if (merged && result.reason !== 'no changes') {
     console.info(`[worktree] ${result.reason}`);
     void rebaseSiblings(input.projectId, input.sessionId, input.worktreeBaseBranch);
+  }
+
+  // Patch history metadata so a later "resume from history" can revive
+  // the worktree. Merged → store tipSha; preserved → store a pointer to
+  // the preserved record so resume adopts the still-existing worktree.
+  if (input.cliSessionId) {
+    if (merged && result.tipSha) {
+      appState.updateHistoryWorktreeMetadata(input.projectId, input.cliSessionId, {
+        worktreeBranch: input.worktreeBranch,
+        worktreeBaseBranch: input.worktreeBaseBranch,
+        worktreeTipSha: result.tipSha,
+      });
+    } else if (result.status === 'preserved') {
+      appState.updateHistoryWorktreeMetadata(input.projectId, input.cliSessionId, {
+        worktreeBranch: input.worktreeBranch,
+        worktreeBaseBranch: input.worktreeBaseBranch,
+        preservedSessionId: input.sessionId,
+      });
+    }
   }
 
   if (merged || result.status === 'skipped') {

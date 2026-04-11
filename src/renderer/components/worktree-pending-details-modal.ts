@@ -302,6 +302,7 @@ export function openPendingDetailsModal(entry: PendingMergeEntry): void {
       projectId: entry.projectId,
       projectPath: entry.projectPath,
       sessionId: entry.sessionId,
+      cliSessionId: entry.cliSessionId,
       sessionName: entry.sessionName,
       providerId: entry.providerId,
       worktreePath: entry.worktreePath,

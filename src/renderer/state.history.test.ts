@@ -117,7 +117,7 @@ describe('archiveSession via removeSession()', () => {
     expect(appState.getSessionHistory(project.id)).toHaveLength(0);
   });
 
-  it('deduplicates by cliSessionId', () => {
+  it('deduplicates by cliSessionId', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-abc');
@@ -125,13 +125,13 @@ describe('archiveSession via removeSession()', () => {
     expect(appState.getSessionHistory(project.id)).toHaveLength(1);
 
     // Resume and close again
-    const resumed = appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id))!;
     appState.removeSession(project.id, resumed.id);
     // Should still be 1 entry, not 2
     expect(appState.getSessionHistory(project.id)).toHaveLength(1);
   });
 
-  it('updates cost on deduplicated re-close', () => {
+  it('updates cost on deduplicated re-close', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-abc');
@@ -139,20 +139,20 @@ describe('archiveSession via removeSession()', () => {
     expect(appState.getSessionHistory(project.id)[0].cost).toBeNull();
 
     // Resume with cost data
-    const resumed = appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id))!;
     mockCostData();
     appState.removeSession(project.id, resumed.id);
     expect(appState.getSessionHistory(project.id)[0].cost).not.toBeNull();
     expect(appState.getSessionHistory(project.id)[0].cost!.totalCostUsd).toBe(0.42);
   });
 
-  it('updates name on deduplicated re-close', () => {
+  it('updates name on deduplicated re-close', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'Original')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-abc');
     appState.removeSession(project.id, session.id);
 
-    const resumed = appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id))!;
     appState.renameSession(project.id, resumed.id, 'Renamed');
     appState.removeSession(project.id, resumed.id);
     expect(appState.getSessionHistory(project.id)[0].name).toBe('Renamed');
@@ -431,14 +431,14 @@ describe('toggleBookmark()', () => {
 });
 
 describe('resumeFromHistory()', () => {
-  it('creates new session from archived entry', () => {
+  it('creates new session from archived entry', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-resume');
     appState.removeSession(project.id, session.id);
 
     const archived = appState.getSessionHistory(project.id)[0];
-    const resumed = appState.resumeFromHistory(project.id, archived.id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(resumed).toBeDefined();
     expect(resumed.cliSessionId).toBe('cli-resume');
     expect(resumed.name).toBe('S1');
@@ -447,18 +447,18 @@ describe('resumeFromHistory()', () => {
     expect(resumed.createdAt).toBeDefined(); // has its own createdAt
   });
 
-  it('sets resumed session as active', () => {
+  it('sets resumed session as active', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-123');
     appState.removeSession(project.id, session.id);
 
     const archived = appState.getSessionHistory(project.id)[0];
-    const resumed = appState.resumeFromHistory(project.id, archived.id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(appState.activeProject!.activeSessionId).toBe(resumed.id);
   });
 
-  it('emits session-added and session-changed', () => {
+  it('emits session-added and session-changed', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-123');
@@ -470,21 +470,21 @@ describe('resumeFromHistory()', () => {
     appState.on('session-changed', changedCb);
 
     const archived = appState.getSessionHistory(project.id)[0];
-    appState.resumeFromHistory(project.id, archived.id);
+    await appState.resumeFromHistory(project.id, archived.id);
     expect(addedCb).toHaveBeenCalledTimes(1);
     expect(changedCb).toHaveBeenCalledTimes(1);
   });
 
-  it('returns undefined for nonexistent project', () => {
-    expect(appState.resumeFromHistory('nonexistent', 'any')).toBeUndefined();
+  it('returns undefined for nonexistent project', async () => {
+    expect(await appState.resumeFromHistory('nonexistent', 'any')).toBeUndefined();
   });
 
-  it('returns undefined for nonexistent archived id', () => {
+  it('returns undefined for nonexistent archived id', async () => {
     const project = addProject();
-    expect(appState.resumeFromHistory(project.id, 'nonexistent')).toBeUndefined();
+    expect(await appState.resumeFromHistory(project.id, 'nonexistent')).toBeUndefined();
   });
 
-  it('returns undefined when archived session has no cliSessionId', () => {
+  it('returns undefined when archived session has no cliSessionId', async () => {
     mockCostData(); // need cost data so session gets archived despite no cliSessionId
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
@@ -493,10 +493,10 @@ describe('resumeFromHistory()', () => {
 
     const archived = appState.getSessionHistory(project.id)[0];
     expect(archived.cliSessionId).toBeNull();
-    expect(appState.resumeFromHistory(project.id, archived.id)).toBeUndefined();
+    expect(await appState.resumeFromHistory(project.id, archived.id)).toBeUndefined();
   });
 
-  it('activates existing tab instead of creating duplicate when cliSessionId matches', () => {
+  it('activates existing tab instead of creating duplicate when cliSessionId matches', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-dup');
@@ -504,7 +504,7 @@ describe('resumeFromHistory()', () => {
 
     // Resume once — creates a new tab
     const archived = appState.getSessionHistory(project.id)[0];
-    const first = appState.resumeFromHistory(project.id, archived.id)!;
+    const first = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(appState.activeProject!.sessions).toHaveLength(1);
 
     // Add another session to switch away
@@ -512,28 +512,28 @@ describe('resumeFromHistory()', () => {
     expect(appState.activeProject!.activeSessionId).not.toBe(first.id);
 
     // Resume same history entry again — should activate existing tab, not create a new one
-    const second = appState.resumeFromHistory(project.id, archived.id)!;
+    const second = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(second.id).toBe(first.id);
     expect(appState.activeProject!.sessions).toHaveLength(2); // S1 resumed + S2, not 3
     expect(appState.activeProject!.activeSessionId).toBe(first.id);
   });
 
-  it('does not emit session-added when activating existing tab', () => {
+  it('does not emit session-added when activating existing tab', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-dup');
     appState.removeSession(project.id, session.id);
 
     const archived = appState.getSessionHistory(project.id)[0];
-    appState.resumeFromHistory(project.id, archived.id);
+    await appState.resumeFromHistory(project.id, archived.id);
 
     const addedCb = vi.fn();
     appState.on('session-added', addedCb);
-    appState.resumeFromHistory(project.id, archived.id);
+    await appState.resumeFromHistory(project.id, archived.id);
     expect(addedCb).not.toHaveBeenCalled();
   });
 
-  it('persists', () => {
+  it('persists', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-123');
@@ -541,11 +541,11 @@ describe('resumeFromHistory()', () => {
     mockSave.mockClear();
 
     const archived = appState.getSessionHistory(project.id)[0];
-    appState.resumeFromHistory(project.id, archived.id);
+    await appState.resumeFromHistory(project.id, archived.id);
     expect(mockSave).toHaveBeenCalled();
   });
 
-  it('adds resumed session to splitPanes when in swarm mode', () => {
+  it('adds resumed session to splitPanes when in swarm mode', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-swarm');
@@ -556,12 +556,12 @@ describe('resumeFromHistory()', () => {
     project.layout.splitPanes = [];
 
     const archived = appState.getSessionHistory(project.id)[0];
-    const resumed = appState.resumeFromHistory(project.id, archived.id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(resumed).toBeDefined();
     expect(project.layout.splitPanes).toContain(resumed.id);
   });
 
-  it('does not add to splitPanes when in tabs mode', () => {
+  it('does not add to splitPanes when in tabs mode', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-tabs');
@@ -571,31 +571,212 @@ describe('resumeFromHistory()', () => {
     project.layout.splitPanes = [];
 
     const archived = appState.getSessionHistory(project.id)[0];
-    const resumed = appState.resumeFromHistory(project.id, archived.id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
     expect(resumed).toBeDefined();
     expect(project.layout.splitPanes).toHaveLength(0);
   });
 });
 
+describe('resumeFromHistory() worktree revival', () => {
+  const reviveMock = vi.fn();
+
+  beforeEach(() => {
+    reviveMock.mockReset();
+    // Merge worktree.reviveFromSha onto the existing window mock set up by
+    // state.test-helpers (which already has window.vibeyard.store), rather
+    // than replacing it.
+    const w = (globalThis as unknown as { window: { vibeyard: Record<string, unknown> } }).window;
+    w.vibeyard.worktree = { reviveFromSha: reviveMock };
+  });
+
+  function archivedEntry(project: ReturnType<typeof addProject>, cliSessionId: string) {
+    const session = appState.addSession(project.id, 'S1')!;
+    appState.updateSessionCliId(project.id, session.id, cliSessionId);
+    appState.removeSession(project.id, session.id);
+    return appState.getSessionHistory(project.id)[0];
+  }
+
+  it('does nothing extra when worktreePerSession is off', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-off');
+    archived.worktreeBranch = 'vibeyard/aaa-s1';
+    archived.worktreeBaseBranch = 'main';
+    archived.worktreeTipSha = 'deadbeef';
+    appState.setPreference('worktreePerSession', false);
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).not.toHaveBeenCalled();
+    expect(resumed.worktreePath).toBeUndefined();
+    expect(resumed.worktreeBranch).toBeUndefined();
+  });
+
+  it('does nothing when worktreeReviveOnHistoryResume is off', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-pref-off');
+    archived.worktreeBranch = 'vibeyard/bbb-s1';
+    archived.worktreeBaseBranch = 'main';
+    archived.worktreeTipSha = 'cafefade';
+    appState.setPreference('worktreePerSession', true);
+    appState.setPreference('worktreeReviveOnHistoryResume', false);
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).not.toHaveBeenCalled();
+    expect(resumed.worktreePath).toBeUndefined();
+  });
+
+  it('calls reviveFromSha and populates worktree fields on merged entries with tipSha', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-revive');
+    archived.worktreeBranch = 'vibeyard/ccc-s1';
+    archived.worktreeBaseBranch = 'main';
+    archived.worktreeTipSha = '1234abcd';
+    appState.setPreference('worktreePerSession', true);
+    appState.setPreference('worktreeReviveOnHistoryResume', true);
+
+    reviveMock.mockResolvedValueOnce({
+      worktreePath: '/proj/.vibeyard-worktrees/new-id',
+      branchName: 'vibeyard/new-s1',
+      baseBranch: 'main',
+    });
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).toHaveBeenCalledTimes(1);
+    const call = reviveMock.mock.calls[0];
+    expect(call[0]).toBe(project.path);
+    expect(call[2]).toBe(archived.name);
+    expect(call[3]).toBe('main');
+    expect(call[4]).toBe('1234abcd');
+    expect(resumed.worktreePath).toBe('/proj/.vibeyard-worktrees/new-id');
+    expect(resumed.worktreeBranch).toBe('vibeyard/new-s1');
+    expect(resumed.worktreeBaseBranch).toBe('main');
+  });
+
+  it('falls through to no-worktree session when reviveFromSha returns null', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-gc');
+    archived.worktreeBranch = 'vibeyard/ddd-s1';
+    archived.worktreeBaseBranch = 'main';
+    archived.worktreeTipSha = 'gcdgcd';
+    appState.setPreference('worktreePerSession', true);
+
+    reviveMock.mockResolvedValueOnce(null);
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).toHaveBeenCalledTimes(1);
+    expect(resumed.worktreePath).toBeUndefined();
+    expect(resumed.worktreeBranch).toBeUndefined();
+  });
+
+  it('adopts a still-existing preserved worktree instead of reviving', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-preserved');
+    archived.preservedSessionId = 'orig-session-id';
+    archived.worktreeBranch = 'vibeyard/eee-s1';
+    archived.worktreeBaseBranch = 'main';
+    appState.setPreference('worktreePerSession', true);
+
+    appState.addPreservedWorktree({
+      projectId: project.id,
+      sessionId: 'orig-session-id',
+      sessionName: 'S1',
+      worktreePath: '/proj/.vibeyard-worktrees/orig-session-id',
+      branchName: 'vibeyard/eee-s1',
+      baseBranch: 'main',
+      reason: 'merge conflict',
+      preservedAt: new Date().toISOString(),
+    });
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).not.toHaveBeenCalled();
+    expect(resumed.worktreePath).toBe('/proj/.vibeyard-worktrees/orig-session-id');
+    expect(resumed.worktreeBranch).toBe('vibeyard/eee-s1');
+    expect(resumed.worktreeBaseBranch).toBe('main');
+  });
+
+  it('falls back to reviveFromSha when preserved record is gone', async () => {
+    const project = addProject();
+    const archived = archivedEntry(project, 'cli-preserved-gone');
+    archived.preservedSessionId = 'orig-missing';
+    archived.worktreeBranch = 'vibeyard/fff-s1';
+    archived.worktreeBaseBranch = 'main';
+    archived.worktreeTipSha = 'tipshax';
+    appState.setPreference('worktreePerSession', true);
+
+    reviveMock.mockResolvedValueOnce({
+      worktreePath: '/proj/.vibeyard-worktrees/nn',
+      branchName: 'vibeyard/nn-s1',
+      baseBranch: 'main',
+    });
+
+    const resumed = (await appState.resumeFromHistory(project.id, archived.id))!;
+    expect(reviveMock).toHaveBeenCalledTimes(1);
+    expect(resumed.worktreePath).toBe('/proj/.vibeyard-worktrees/nn');
+  });
+});
+
+describe('updateHistoryWorktreeMetadata()', () => {
+  it('patches metadata onto an entry matched by cliSessionId', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'S1')!;
+    appState.updateSessionCliId(project.id, session.id, 'cli-update');
+    appState.removeSession(project.id, session.id);
+
+    appState.updateHistoryWorktreeMetadata(project.id, 'cli-update', {
+      worktreeBranch: 'vibeyard/xxx-s1',
+      worktreeBaseBranch: 'main',
+      worktreeTipSha: 'abcd1234',
+    });
+
+    const history = appState.getSessionHistory(project.id);
+    expect(history[0].worktreeBranch).toBe('vibeyard/xxx-s1');
+    expect(history[0].worktreeBaseBranch).toBe('main');
+    expect(history[0].worktreeTipSha).toBe('abcd1234');
+  });
+
+  it('no-ops when no matching entry exists', () => {
+    const project = addProject();
+    const cb = vi.fn();
+    appState.on('history-changed', cb);
+    appState.updateHistoryWorktreeMetadata(project.id, 'never-existed', {
+      worktreeBranch: 'any',
+    });
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('emits history-changed on successful update', () => {
+    const project = addProject();
+    const session = appState.addSession(project.id, 'S1')!;
+    appState.updateSessionCliId(project.id, session.id, 'cli-emit');
+    appState.removeSession(project.id, session.id);
+
+    const cb = vi.fn();
+    appState.on('history-changed', cb);
+    appState.updateHistoryWorktreeMetadata(project.id, 'cli-emit', {
+      preservedSessionId: 'orig',
+    });
+    expect(cb).toHaveBeenCalledWith(project.id);
+  });
+});
+
 describe('renameSession() history sync', () => {
-  it('updates matching history entry name on rename', () => {
+  it('updates matching history entry name on rename', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'Original')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-sync');
     appState.removeSession(project.id, session.id);
 
-    const resumed = appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id))!;
     appState.renameSession(project.id, resumed.id, 'Updated');
     expect(appState.getSessionHistory(project.id)[0].name).toBe('Updated');
   });
 
-  it('emits history-changed on rename', () => {
+  it('emits history-changed on rename', async () => {
     const project = addProject();
     const session = appState.addSession(project.id, 'S1')!;
     appState.updateSessionCliId(project.id, session.id, 'cli-sync');
     appState.removeSession(project.id, session.id);
 
-    const resumed = appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id)!;
+    const resumed = (await appState.resumeFromHistory(project.id, appState.getSessionHistory(project.id)[0].id))!;
     const cb = vi.fn();
     appState.on('history-changed', cb);
     appState.renameSession(project.id, resumed.id, 'New Name');

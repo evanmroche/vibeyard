@@ -413,6 +413,7 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
       projectId: project.id,
       projectPath: project.path,
       sessionId: session.id,
+      cliSessionId: session.cliSessionId ?? null,
       sessionName: getDisplayName(session),
       providerId: session.providerId ?? 'claude',
       worktreePath: session.worktreePath,

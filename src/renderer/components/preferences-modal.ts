@@ -312,6 +312,25 @@ export function showPreferencesModal(): void {
       linkModulesRow.appendChild(linkModulesCheckbox);
       content.appendChild(linkModulesRow);
 
+      const reviveHistoryRow = document.createElement('div');
+      reviveHistoryRow.className = 'modal-toggle-field';
+
+      const reviveHistoryLabel = document.createElement('label');
+      reviveHistoryLabel.htmlFor = 'pref-worktree-revive-on-history-resume';
+      reviveHistoryLabel.textContent = 'Revive worktree when resuming a session from history';
+
+      const reviveHistoryCheckbox = document.createElement('input');
+      reviveHistoryCheckbox.type = 'checkbox';
+      reviveHistoryCheckbox.id = 'pref-worktree-revive-on-history-resume';
+      reviveHistoryCheckbox.checked = appState.preferences.worktreeReviveOnHistoryResume !== false;
+      reviveHistoryCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeReviveOnHistoryResume', reviveHistoryCheckbox.checked);
+      });
+
+      reviveHistoryRow.appendChild(reviveHistoryLabel);
+      reviveHistoryRow.appendChild(reviveHistoryCheckbox);
+      content.appendChild(reviveHistoryRow);
+
       const perSessionPortRow = document.createElement('div');
       perSessionPortRow.className = 'modal-toggle-field';
 

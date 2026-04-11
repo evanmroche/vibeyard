@@ -292,11 +292,11 @@ export function reopenClosedTabImpl(
   return session;
 }
 
-export function resumeFromHistoryImpl(
+export async function resumeFromHistoryImpl(
   ctx: StateContext,
   projectId: string,
   archivedSessionId: string,
-): SessionRecord | undefined {
+): Promise<SessionRecord | undefined> {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return undefined;
 
@@ -307,12 +307,76 @@ export function resumeFromHistoryImpl(
   const existing = project.sessions.find((s) => s.cliSessionId === archived.cliSessionId);
   if (existing) return activateExisting(ctx, project, existing);
 
+  const newSessionId = crypto.randomUUID();
+  const prefs = ctx.state.preferences;
+  const reviveEnabled =
+    prefs.worktreePerSession === true
+    && prefs.worktreeReviveOnHistoryResume !== false;
+
+  // Populated by one of the revive branches below. split-layout.ts's
+  // `shouldCreateWorktree` guard short-circuits when worktreePath is set,
+  // so a revived session skips the fresh-worktree creation path.
+  let worktreeFields: {
+    worktreePath?: string;
+    worktreeBranch?: string;
+    worktreeBaseBranch?: string;
+  } = {};
+
+  if (reviveEnabled) {
+    // Case 1: session closed with a conflict and its preserved worktree is
+    // still on disk. Adopt it in place so both the CLI context and the
+    // filesystem state match the session record. Mirrors addConflictFixSessionImpl.
+    if (archived.preservedSessionId) {
+      const preserved = ctx.state.preservedWorktrees?.find(
+        (r) => r.sessionId === archived.preservedSessionId && r.projectId === projectId,
+      );
+      if (preserved) {
+        worktreeFields = {
+          worktreePath: preserved.worktreePath,
+          worktreeBranch: preserved.branchName,
+          worktreeBaseBranch: preserved.baseBranch,
+        };
+      }
+    }
+
+    // Case 2: session was merged and pruned. Resurrect a fresh worktree at
+    // the captured branch tip SHA. Commits remain reachable via the merge
+    // commit, so `git branch <new> <sha>` succeeds unless the history was
+    // aggressively GC'd. On failure, fall through to the current behavior.
+    if (
+      !worktreeFields.worktreePath
+      && archived.worktreeBranch
+      && archived.worktreeBaseBranch
+      && archived.worktreeTipSha
+    ) {
+      try {
+        const result = await window.vibeyard.worktree.reviveFromSha(
+          project.path,
+          newSessionId,
+          archived.name,
+          archived.worktreeBaseBranch,
+          archived.worktreeTipSha,
+        );
+        if (result) {
+          worktreeFields = {
+            worktreePath: result.worktreePath,
+            worktreeBranch: result.branchName,
+            worktreeBaseBranch: result.baseBranch,
+          };
+        }
+      } catch (err) {
+        console.warn('[worktree] reviveFromSha failed:', err);
+      }
+    }
+  }
+
   const session: SessionRecord = {
-    id: crypto.randomUUID(),
+    id: newSessionId,
     name: archived.name,
     providerId: archived.providerId,
     cliSessionId: archived.cliSessionId,
     createdAt: new Date().toISOString(),
+    ...worktreeFields,
   };
   commitNewSession(ctx, project, session, true);
   return session;

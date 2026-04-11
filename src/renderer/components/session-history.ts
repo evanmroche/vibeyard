@@ -175,6 +175,20 @@ function renderList(history: ArchivedSession[]): void {
     name.title = archived.cliSessionId
       ? `${archived.name}\nSession ID: ${archived.cliSessionId}`
       : archived.name;
+    // Mark entries whose worktree is revivable on resume. Covers both the
+    // merged-but-has-tip-sha case and the preserved-worktree case.
+    const hasRevivableWorktree =
+      !!archived.worktreeTipSha || !!archived.preservedSessionId;
+    if (hasRevivableWorktree) {
+      const badge = document.createElement('span');
+      badge.className = 'history-item-worktree-badge';
+      badge.textContent = '\u{1F33F}'; // 🌿
+      badge.title = archived.preservedSessionId
+        ? 'Resuming will adopt the preserved worktree'
+        : 'Resuming will recreate the worktree at the saved branch tip';
+      name.appendChild(document.createTextNode(' '));
+      name.appendChild(badge);
+    }
     info.appendChild(name);
 
     const details = document.createElement('div');

@@ -138,6 +138,30 @@ function slugify(input: string): string {
     .slice(0, 30);
 }
 
+function deriveWorktreeIdentity(
+  projectPath: string,
+  sessionId: string,
+  sessionName: string,
+): { branchName: string; worktreePath: string } {
+  const slug = slugify(sessionName);
+  const idShort = sessionId.slice(0, 8);
+  const branchName = slug ? `vibeyard/${idShort}-${slug}` : `vibeyard/${idShort}`;
+  const worktreePath = path.join(projectPath, '.vibeyard-worktrees', sessionId);
+  return { branchName, worktreePath };
+}
+
+async function setupWorktreeSidecar(
+  projectPath: string,
+  worktreePath: string,
+  linkModules: boolean,
+): Promise<void> {
+  copyEnvFiles(projectPath, worktreePath);
+  if (linkModules) {
+    await linkNodeModules(projectPath, worktreePath);
+  }
+  installWorktreeSymlink(projectPath, worktreePath);
+}
+
 /**
  * Best-effort: symlink `node_modules` from the project root into the worktree
  * so the session can immediately run `npm test` / `npm run build` without
@@ -227,11 +251,7 @@ export async function createSessionWorktree(
     return null;
   }
 
-  // 2. Build branch name and worktree path
-  const slug = slugify(sessionName);
-  const idShort = sessionId.slice(0, 8);
-  const branchName = slug ? `vibeyard/${idShort}-${slug}` : `vibeyard/${idShort}`;
-  const worktreePath = path.join(projectPath, '.vibeyard-worktrees', sessionId);
+  const { branchName, worktreePath } = deriveWorktreeIdentity(projectPath, sessionId, sessionName);
 
   // 3. Idempotently add the container to .git/info/exclude
   ensureExcludeEntry(projectPath, '.vibeyard-worktrees/');
@@ -247,16 +267,59 @@ export async function createSessionWorktree(
     return null;
   }
 
-  // 6. Best-effort: copy .env* files so the worktree has environment variables
-  copyEnvFiles(projectPath, worktreePath);
+  await setupWorktreeSidecar(projectPath, worktreePath, options.linkNodeModules !== false);
 
-  // 7. Best-effort: symlink node_modules so the session can immediately run
-  // commands without reinstalling deps. Gated on caller preference.
-  if (options.linkNodeModules !== false) {
-    await linkNodeModules(projectPath, worktreePath);
+  return { worktreePath, branchName, baseBranch };
+}
+
+/**
+ * Recreate a per-session worktree at a previously-captured branch tip SHA.
+ * Used by the Session History resume flow: after a session has been merged
+ * and its branch deleted, the commits are still reachable via the merge
+ * commit on base, so we can resurrect a new branch pointing at the tip and
+ * spin up a fresh worktree with the exact file state the user saw at close.
+ *
+ * Returns null if the SHA is unreachable (e.g. aggressively GC'd, or the
+ * original commits were rewritten by a force-push over the merge commit),
+ * the project isn't a git repo, or any worktree creation step fails. On
+ * mid-flow failure, rolls back any partial branch + worktree creation.
+ */
+export async function reviveSessionWorktreeFromSha(
+  projectPath: string,
+  sessionId: string,
+  sessionName: string,
+  baseBranch: string,
+  tipSha: string,
+  options: { linkNodeModules?: boolean } = {},
+): Promise<WorktreeCreateResult | null> {
+  try {
+    await runGit(projectPath, ['rev-parse', '--is-inside-work-tree']);
+  } catch {
+    return null;
+  }
+  const reachable = await tryGit(projectPath, ['cat-file', '-e', `${tipSha}^{commit}`]);
+  if (reachable === null) return null;
+
+  const { branchName, worktreePath } = deriveWorktreeIdentity(projectPath, sessionId, sessionName);
+
+  ensureExcludeEntry(projectPath, '.vibeyard-worktrees/');
+
+  try {
+    await runGit(projectPath, ['branch', branchName, tipSha]);
+  } catch (err) {
+    console.warn('[worktree] revive: git branch failed:', err);
+    return null;
   }
 
-  installWorktreeSymlink(projectPath, worktreePath);
+  try {
+    await runGit(projectPath, ['worktree', 'add', worktreePath, branchName]);
+  } catch (err) {
+    console.warn('[worktree] revive: git worktree add failed:', err);
+    await tryGit(projectPath, ['branch', '-D', branchName]);
+    return null;
+  }
+
+  await setupWorktreeSidecar(projectPath, worktreePath, options.linkNodeModules !== false);
 
   return { worktreePath, branchName, baseBranch };
 }
@@ -655,6 +718,18 @@ export async function closeSessionWorktree(
     }
   }
 
+  // Capture the session branch tip before deletion so the history-resume
+  // revive flow can recreate the exact file state later. The commits remain
+  // reachable via the merge commit on base, so `git branch <new> <sha>` after
+  // the fact will still work even though the original branch name is gone.
+  let tipSha: string | undefined;
+  try {
+    const { stdout } = await runGit(projectPath, ['rev-parse', branchName]);
+    tipSha = stdout.trim() || undefined;
+  } catch {
+    tipSha = undefined;
+  }
+
   relocateProviderSessionFiles(providerId, worktreePath, projectPath);
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);
@@ -662,6 +737,7 @@ export async function closeSessionWorktree(
   return {
     status: 'merged',
     reason: `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`,
+    tipSha,
   };
 }
 

@@ -12,7 +12,7 @@ import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexS
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, gitCommit, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
 import { generateCommitMessage, cancelGeneration as cancelCommitMessageGeneration } from './commit-message-generator';
 import { syncRepo } from './git-sync';
-import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
+import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty, reviveSessionWorktreeFromSha } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
 import { readLog, writeLog } from './merge-conflict-log-store';
 import { markAbandoned } from '../shared/merge-conflict-log';
@@ -456,6 +456,18 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) => {
     const linkNodeModules = loadState().preferences?.worktreeLinkNodeModules !== false;
     return createSessionWorktree(projectPath, sessionId, sessionName, { linkNodeModules });
+  });
+
+  ipcMain.handle('worktree:reviveFromSha', (
+    _event,
+    projectPath: string,
+    sessionId: string,
+    sessionName: string,
+    baseBranch: string,
+    tipSha: string,
+  ) => {
+    const linkNodeModules = loadState().preferences?.worktreeLinkNodeModules !== false;
+    return reviveSessionWorktreeFromSha(projectPath, sessionId, sessionName, baseBranch, tipSha, { linkNodeModules });
   });
 
   ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false, sessionId: string = '', parentPreservedSessionId?: string) =>

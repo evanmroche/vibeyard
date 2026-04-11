@@ -65,6 +65,12 @@ export interface WorktreeCloseResult {
   status: WorktreeCloseStatus;
   reason: string;
   worktreePath?: string;
+  /**
+   * SHA of the session branch tip right before it was deleted. Present only
+   * on `status: 'merged'` results. Used by the history-resume revive flow
+   * to recreate the session's file state after the branch has been pruned.
+   */
+  tipSha?: string;
 }
 
 export type WorktreeRebaseStatus = 'rebased' | 'skipped' | 'failed';
@@ -278,6 +284,23 @@ export interface ArchivedSession {
     totalOutputTokens: number;
     totalDurationMs: number;
   } | null;
+  /**
+   * Worktree metadata captured when the session closed, so the history
+   * panel can revive the branch + worktree on resume. All four fields are
+   * optional and only populated for sessions that ran inside a per-session
+   * worktree. Entries predating this feature never have them.
+   *
+   * - `worktreeTipSha` is the session branch tip at merge time. After the
+   *   merge, the commits are still reachable via the merge commit on the
+   *   base branch, so `git branch <new> <sha>` can recreate them.
+   * - `preservedSessionId` points at the original session id in
+   *   `project.preservedWorktrees` when the session closed with a
+   *   conflict. Revival adopts that worktree instead of recreating one.
+   */
+  worktreeBranch?: string;
+  worktreeBaseBranch?: string;
+  worktreeTipSha?: string;
+  preservedSessionId?: string;
 }
 
 export interface InitialContextSnapshot {
@@ -388,6 +411,14 @@ export interface Preferences {
    * using the user's CLI credits for these summaries.
    */
   worktreeAiDescription?: boolean;
+  /**
+   * When true (default), resuming a session from the Session History panel
+   * recreates the original per-session worktree — adopting it from the
+   * preserved-worktrees list if still on disk, or resurrecting it at the
+   * captured branch tip SHA via `git branch <new> <sha>` + `git worktree add`.
+   * Only meaningful when `worktreePerSession` is also on.
+   */
+  worktreeReviveOnHistoryResume?: boolean;
   defaultProvider?: ProviderId;
   theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;

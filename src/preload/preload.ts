@@ -86,6 +86,12 @@ export interface VibeyardApi {
   };
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
+    /**
+     * Recreate a worktree at a previously-captured branch tip SHA. Used by
+     * the Session History resume flow after the original branch was pruned.
+     * Returns null when the SHA is unreachable or creation fails.
+     */
+    reviveFromSha(projectPath: string, sessionId: string, sessionName: string, baseBranch: string, tipSha: string): Promise<WorktreeCreateResult | null>;
     close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean, sessionId?: string, parentPreservedSessionId?: string): Promise<WorktreeCloseResult>;
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
@@ -270,6 +276,8 @@ const api: VibeyardApi = {
   worktree: {
     create: (projectPath: string, sessionId: string, sessionName: string) =>
       ipcRenderer.invoke('worktree:create', projectPath, sessionId, sessionName),
+    reviveFromSha: (projectPath: string, sessionId: string, sessionName: string, baseBranch: string, tipSha: string) =>
+      ipcRenderer.invoke('worktree:reviveFromSha', projectPath, sessionId, sessionName, baseBranch, tipSha),
     close: (projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean) =>
       ipcRenderer.invoke('worktree:close', projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning),
     rebaseSibling: (worktreePath: string, branchName: string, baseBranch: string) =>
