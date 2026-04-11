@@ -54,6 +54,7 @@ try {
   if (initial.preferences?.worktreePerSessionPort === false) {
     worktreePerSessionPortEnabled = false;
   }
+  setSuperYoloEnabled(initial.preferences?.superYoloMode === true);
   setSummaryWatcherEnabled(initial.preferences?.worktreeSummaries !== false);
 } catch { /* fall back to enabled default */ }
 
@@ -287,6 +288,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('store:save', (_event, state: PersistedState) => {
     autoDetectDevServerEnabled = state.preferences?.autoDetectDevServer !== false;
     worktreePerSessionPortEnabled = state.preferences?.worktreePerSessionPort !== false;
+    setSuperYoloEnabled(state.preferences?.superYoloMode === true);
     setSummaryWatcherEnabled(state.preferences?.worktreeSummaries !== false);
     saveState(state);
   });
