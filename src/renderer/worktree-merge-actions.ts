@@ -16,8 +16,6 @@ import type { ProviderId, WorktreeCloseResult } from '../shared/types.js';
  *  - 'context-menu' — user clicked "Merge worktree now" on an active tab.
  *    On success we clear the session's worktree fields and show an in-pane
  *    banner telling the user to restart the tab to resume in project root.
- *  - 'indicator-active' — merge from the topbar indicator's Pending group,
- *    targeting a still-open session. Same treatment as 'context-menu'.
  *  - 'indicator-snapshot' — merge from the topbar indicator's Pending
  *    group, targeting a recently-closed-tab snapshot. On success we drop
  *    the snapshot entry; the tab is gone, no banner.
@@ -25,7 +23,6 @@ import type { ProviderId, WorktreeCloseResult } from '../shared/types.js';
 export type MergeSource =
   | 'session-removed'
   | 'context-menu'
-  | 'indicator-active'
   | 'indicator-snapshot';
 
 export interface PerformManualMergeInput {
@@ -106,7 +103,7 @@ export async function performManualMerge(
   if (merged || result.status === 'skipped') {
     // Source-specific cleanup after a successful (or no-op) merge. The
     // preserved path handles itself via the action dispatched above.
-    if (input.source === 'context-menu' || input.source === 'indicator-active') {
+    if (input.source === 'context-menu') {
       appState.clearSessionWorktree(input.projectId, input.sessionId);
       showRestartTabBanner(input.worktreeBaseBranch);
     } else if (input.source === 'indicator-snapshot') {

@@ -6,7 +6,6 @@ import {
   getInFlight,
   type InFlightMerge,
 } from '../worktree-merge-tracker.js';
-import { getStatus as getSessionStatus } from '../session-activity.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
@@ -14,17 +13,13 @@ import { openPendingDetailsModal } from './worktree-pending-details-modal.js';
 import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 /**
- * A worktree known to exist but not yet merged. Surfaces in the "Pending
- * merge" dropdown group alongside in-flight and preserved entries.
- *
- *  - 'active' rows come from open CLI sessions with `worktreePath` set.
- *    Merging them keeps the tab alive (terminal stays attached) and the
- *    user is asked to restart the tab to resume in the project root.
- *  - 'snapshot' rows come from `project.recentlyClosedTabs`. Merging them
- *    drops the snapshot entry on success (the tab is already gone).
+ * A closed-tab worktree awaiting merge. Surfaces in the "Pending merge"
+ * dropdown group alongside in-flight and preserved entries. Only sourced
+ * from `project.recentlyClosedTabs` — live open sessions are intentionally
+ * excluded. To merge a still-open session, use the tab right-click
+ * "Merge worktree now" context-menu item.
  */
 export interface PendingMergeEntry {
-  origin: 'active' | 'snapshot';
   sessionId: string;
   sessionName: string;
   providerId: ProviderId;
@@ -117,12 +112,12 @@ function getScopedInFlight(): ReturnType<typeof getInFlight> {
 }
 
 /**
- * Collect every worktree that *could* be merged right now — open sessions
- * with a worktree, plus recently-closed tab snapshots that still carry
- * worktree fields. Skips anything already surfaced under
- * Preserved/In-flight so rows don't double up.
+ * Collect recently-closed-tab snapshots whose worktrees still need to be
+ * merged. Live open sessions are intentionally excluded — a session only
+ * counts as "pending" once the user has closed its tab. Skips anything
+ * already surfaced under Preserved/In-flight so rows don't double up.
  */
-function getPending(): PendingMergeEntry[] {
+export function getPending(): PendingMergeEntry[] {
   const activeId = getActiveProjectId();
   if (!activeId) return [];
   // Use the global preserved + in-flight sets for dedupe (a session can
@@ -135,28 +130,11 @@ function getPending(): PendingMergeEntry[] {
   // Defensive: tests may mock appState without a projects array.
   const projects = (appState.projects ?? []).filter(p => p.id === activeId);
   for (const project of projects) {
-    for (const session of project.sessions) {
-      if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) continue;
-      if (inFlightIds.has(session.id) || preservedIds.has(session.id)) continue;
-      out.push({
-        origin: 'active',
-        sessionId: session.id,
-        sessionName: getDisplayName(session),
-        providerId: session.providerId ?? 'claude',
-        projectId: project.id,
-        projectPath: project.path,
-        worktreePath: session.worktreePath,
-        worktreeBranch: session.worktreeBranch,
-        worktreeBaseBranch: session.worktreeBaseBranch,
-      });
-    }
-
     for (const entry of project.recentlyClosedTabs ?? []) {
       const s = entry.session;
       if (!s.worktreePath || !s.worktreeBranch || !s.worktreeBaseBranch) continue;
       if (inFlightIds.has(s.id) || preservedIds.has(s.id)) continue;
       out.push({
-        origin: 'snapshot',
         sessionId: s.id,
         sessionName: getDisplayName(s),
         providerId: s.providerId ?? 'claude',
@@ -408,19 +386,18 @@ function buildPreservedRow(entry: PreservedWorktreeRecord): HTMLElement {
 
 function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
   const row = document.createElement('div');
-  row.className = `merge-row pending ${entry.origin}`;
+  row.className = 'merge-row pending';
 
-  // --- Top line: session name + origin chip ---
+  // --- Top line: session name + status chip ---
   const top = document.createElement('div');
   top.className = 'row-top';
   const nameEl = document.createElement('span');
   nameEl.className = 'session-name';
   nameEl.textContent = entry.sessionName;
   top.appendChild(nameEl);
-  const chipLabel = entry.origin === 'active' ? 'Open tab' : 'Closed tab';
   const chip = document.createElement('span');
-  chip.className = `status-chip ${entry.origin === 'active' ? 'resolving' : 'resolved'}`;
-  chip.textContent = chipLabel;
+  chip.className = 'status-chip resolved';
+  chip.textContent = 'Closed tab';
   top.appendChild(chip);
   row.appendChild(top);
 
@@ -446,13 +423,9 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
   const mergeBtn = document.createElement('button');
   mergeBtn.className = 'action fix';
   mergeBtn.textContent = 'Merge now';
-  mergeBtn.title = entry.origin === 'active'
-    ? 'Commit any WIP and merge this session\u2019s worktree into the base branch'
-    : 'Merge this closed tab\u2019s worktree into the base branch';
+  mergeBtn.title = 'Merge this closed tab\u2019s worktree into the base branch';
   mergeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const agentWasRunning = entry.origin === 'active'
-      && getSessionStatus(entry.sessionId) === 'working';
     mergeBtn.disabled = true;
     mergeBtn.textContent = 'Merging\u2026';
     void performManualMerge({
@@ -464,8 +437,8 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
       worktreePath: entry.worktreePath,
       worktreeBranch: entry.worktreeBranch,
       worktreeBaseBranch: entry.worktreeBaseBranch,
-      agentWasRunning,
-      source: entry.origin === 'active' ? 'indicator-active' : 'indicator-snapshot',
+      agentWasRunning: false,
+      source: 'indicator-snapshot',
     });
   });
   actions.appendChild(mergeBtn);
@@ -599,11 +572,11 @@ export function initWorktreeMergeIndicator(): void {
   // first renderIndicator() below sees an empty preservedWorktrees. Re-render
   // once state-loaded fires so persisted conflicts surface on startup.
   offStateLoaded = appState.on('state-loaded', renderIndicator);
-  // Pending-merge visibility tracks session + recently-closed lifecycles.
-  // We subscribe broadly so the indicator wakes up whenever a worktree is
-  // created (session-added), torn down (session-removed / session-changed
-  // after a manual merge clears fields), or shuffled through the
-  // recently-closed stack.
+  // Pending-merge visibility tracks only recently-closed-tab snapshots with
+  // worktree fields. We still subscribe to session-added/session-removed/
+  // session-changed because session removal is what *populates* the
+  // snapshot stack in the first place, and manual merges on preserved rows
+  // clear session fields via session-changed.
   offSessionAdded = appState.on('session-added', renderIndicator);
   offSessionRemoved = appState.on('session-removed', renderIndicator);
   offSessionChanged = appState.on('session-changed', renderIndicator);

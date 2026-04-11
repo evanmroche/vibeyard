@@ -108,12 +108,6 @@ describe('performManualMerge', () => {
     expect(mocks.showAlertBanner.mock.calls[0][0].message).toContain('main');
   });
 
-  it('clears worktree fields and shows a restart banner for indicator-active merges', async () => {
-    await performManualMerge(baseInput({ source: 'indicator-active' }));
-    expect(mocks.appState.clearSessionWorktree).toHaveBeenCalledWith('p1', 's1');
-    expect(mocks.showAlertBanner).toHaveBeenCalledTimes(1);
-  });
-
   it('drops the recently-closed snapshot for indicator-snapshot merges', async () => {
     await performManualMerge(baseInput({ source: 'indicator-snapshot' }));
     expect(mocks.appState.removeRecentlyClosedTab).toHaveBeenCalledWith('p1', 's1');

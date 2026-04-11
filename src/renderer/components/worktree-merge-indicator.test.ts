@@ -98,6 +98,7 @@ vi.stubGlobal('document', {
 import {
   initWorktreeMergeIndicator,
   _resetForTesting,
+  getPending,
 } from './worktree-merge-indicator.js';
 
 function preservedRecord(
@@ -194,6 +195,95 @@ describe('initWorktreeMergeIndicator subscriptions', () => {
 
     expect(mocks.appState.getPreservedWorktrees.mock.calls.length)
       .toBeGreaterThan(callsAfterInit);
+  });
+});
+
+describe('getPending', () => {
+  // Pending rows should only come from recently-closed-tab snapshots. A
+  // live open session with worktree fields is "in use", not "pending" —
+  // the user can merge it via the tab right-click context menu, but it
+  // must never appear in the indicator's Pending group.
+  it('excludes live open sessions — only closed-tab snapshots appear', () => {
+    mocks.appState.projects = [{
+      id: 'p1',
+      path: '/proj',
+      sessions: [{
+        id: 'live-1',
+        name: 'live feature',
+        providerId: 'claude',
+        worktreePath: '/proj/.vibeyard-worktrees/live-1',
+        worktreeBranch: 'vibeyard/live-1-feat',
+        worktreeBaseBranch: 'main',
+      }],
+      recentlyClosedTabs: [{
+        session: {
+          id: 'closed-1',
+          name: 'closed feature',
+          providerId: 'claude',
+          worktreePath: '/proj/.vibeyard-worktrees/closed-1',
+          worktreeBranch: 'vibeyard/closed-1-feat',
+          worktreeBaseBranch: 'main',
+        },
+      }],
+    }];
+
+    const pending = getPending();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].sessionId).toBe('closed-1');
+    expect(pending[0].sessionName).toBe('closed feature');
+  });
+
+  it('returns empty when there is no active project', () => {
+    mocks.appState.activeProjectId = null;
+    expect(getPending()).toEqual([]);
+  });
+
+  it('skips snapshots without worktree fields', () => {
+    mocks.appState.projects = [{
+      id: 'p1',
+      path: '/proj',
+      sessions: [],
+      recentlyClosedTabs: [
+        { session: { id: 'no-wt', name: 'plain', providerId: 'claude' } },
+        {
+          session: {
+            id: 'has-wt',
+            name: 'has worktree',
+            providerId: 'claude',
+            worktreePath: '/proj/.vibeyard-worktrees/has-wt',
+            worktreeBranch: 'vibeyard/has-wt',
+            worktreeBaseBranch: 'main',
+          },
+        },
+      ],
+    }];
+
+    const pending = getPending();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].sessionId).toBe('has-wt');
+  });
+
+  it('dedupes snapshots already tracked as preserved or in-flight', () => {
+    mocks.appState.projects = [{
+      id: 'p1',
+      path: '/proj',
+      sessions: [],
+      recentlyClosedTabs: [
+        {
+          session: {
+            id: 'dup',
+            name: 'already preserved',
+            providerId: 'claude',
+            worktreePath: '/proj/.vibeyard-worktrees/dup',
+            worktreeBranch: 'vibeyard/dup',
+            worktreeBaseBranch: 'main',
+          },
+        },
+      ],
+    }];
+    mocks.preserved.push(preservedRecord({ sessionId: 'dup' }));
+
+    expect(getPending()).toEqual([]);
   });
 });
 

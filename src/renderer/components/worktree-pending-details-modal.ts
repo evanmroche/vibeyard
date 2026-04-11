@@ -1,5 +1,4 @@
 import { appState } from '../state.js';
-import { getStatus as getSessionStatus } from '../session-activity.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { escapeHtml } from './dom-search-backend.js';
 import { sanitizeMarkdown } from './file-reader.js';
@@ -135,13 +134,12 @@ function renderBody(entry: PendingMergeEntry): void {
   const body = overlay.querySelector('.worktree-pending-details-body')!;
   const project = appState.projects.find(p => p.id === entry.projectId);
   const projectName = project?.name ?? '(unknown project)';
-  const originLabel = entry.origin === 'active' ? 'Open tab' : 'Closed tab';
   const showSummary = appState.preferences.worktreeAiDescription !== false;
 
   body.innerHTML = `
     <dl class="wcd-grid">
       <dt>Session</dt>
-      <dd>${escapeHtml(entry.sessionName)} <span class="wcd-status resolving">${originLabel}</span></dd>
+      <dd>${escapeHtml(entry.sessionName)} <span class="wcd-status resolved">Closed tab</span></dd>
 
       <dt>Project</dt>
       <dd>${escapeHtml(projectName)}</dd>
@@ -298,8 +296,6 @@ export function openPendingDetailsModal(entry: PendingMergeEntry): void {
 
   const handleMerge = () => {
     if (!currentEntry) return;
-    const agentWasRunning = entry.origin === 'active'
-      && getSessionStatus(entry.sessionId) === 'working';
     mergeBtn.disabled = true;
     mergeBtn.textContent = 'Merging…';
     void performManualMerge({
@@ -311,8 +307,8 @@ export function openPendingDetailsModal(entry: PendingMergeEntry): void {
       worktreePath: entry.worktreePath,
       worktreeBranch: entry.worktreeBranch,
       worktreeBaseBranch: entry.worktreeBaseBranch,
-      agentWasRunning,
-      source: entry.origin === 'active' ? 'indicator-active' : 'indicator-snapshot',
+      agentWasRunning: false,
+      source: 'indicator-snapshot',
     });
     closePendingDetailsModal();
   };
