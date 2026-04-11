@@ -98,6 +98,8 @@ describe('performManualMerge', () => {
       'feature work',
       'claude',
       true,
+      's1',
+      undefined,
     );
   });
 

@@ -83,7 +83,7 @@ export interface VibeyardApi {
   };
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
-    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
+    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: string, agentWasRunning?: boolean, sessionId?: string, parentPreservedSessionId?: string): Promise<WorktreeCloseResult>;
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
@@ -95,6 +95,9 @@ export interface VibeyardApi {
      * support headless queries / the call failed.
      */
     summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
+  };
+  mergeLog: {
+    markAbandoned(projectPath: string, sessionId: string): Promise<{ ok: boolean }>;
   };
   update: {
     checkNow(): Promise<void>;
@@ -273,6 +276,10 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:isEmpty', projectPath, worktreePath, baseBranch),
     summarize: (worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId) =>
       ipcRenderer.invoke('worktree:summarize', worktreePath, worktreeBranch, baseBranch, providerId || 'claude'),
+  },
+  mergeLog: {
+    markAbandoned: (projectPath: string, sessionId: string) =>
+      ipcRenderer.invoke('mergeLog:markAbandoned', projectPath, sessionId),
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),

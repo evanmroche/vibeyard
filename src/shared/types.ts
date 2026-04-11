@@ -381,6 +381,13 @@ export interface Preferences {
    * credits for auto-naming.
    */
   worktreeSummaries?: boolean;
+  /**
+   * When true (default), the worktree-pending-details modal + merge-conflict
+   * log use the session's CLI provider (in headless mode) to synthesize a
+   * short summary of a worktree diff or a merge resolution. Disable to stop
+   * using the user's CLI credits for these summaries.
+   */
+  worktreeAiDescription?: boolean;
   defaultProvider?: ProviderId;
   theme?: ThemeId;
   statusLineConsent?: 'granted' | 'declined' | null;

@@ -58,12 +58,15 @@ export interface VibeyardApi {
   };
   worktree: {
     create(projectPath: string, sessionId: string, sessionName: string): Promise<WorktreeCreateResult | null>;
-    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: ProviderId, agentWasRunning?: boolean): Promise<WorktreeCloseResult>;
+    close(projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId?: ProviderId, agentWasRunning?: boolean, sessionId?: string, parentPreservedSessionId?: string): Promise<WorktreeCloseResult>;
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
     isEmpty(projectPath: string, worktreePath: string, baseBranch: string): Promise<boolean>;
     summarize(worktreePath: string, worktreeBranch: string, baseBranch: string, providerId?: ProviderId): Promise<string | null>;
+  };
+  mergeLog: {
+    markAbandoned(projectPath: string, sessionId: string): Promise<{ ok: boolean }>;
   };
   update: {
     checkNow(): Promise<void>;

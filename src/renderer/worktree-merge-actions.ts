@@ -69,6 +69,8 @@ export async function performManualMerge(
       input.sessionName,
       input.providerId,
       input.agentWasRunning,
+      input.sessionId,
+      parent?.sessionId,
     );
   } catch (err) {
     console.warn('[worktree] close failed:', err);

@@ -14,6 +14,12 @@ export function dismissPreservedWorktree(entry: PreservedWorktreeRecord): void {
   const project = appState.projects.find(p => p.id === entry.projectId);
   if (!project) return;
 
+  window.vibeyard.mergeLog
+    .markAbandoned(project.path, entry.sessionId)
+    .catch(err => {
+      console.warn('[merge-log] markAbandoned failed:', err);
+    });
+
   window.vibeyard.worktree
     .close(
       project.path,

@@ -13,6 +13,8 @@ import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, g
 import { syncRepo } from './git-sync';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree, isWorktreeEmpty } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
+import { readLog, writeLog } from './merge-conflict-log-store';
+import { markAbandoned } from '../shared/merge-conflict-log';
 import { getWorktreeDiff } from './worktree-diff';
 import { generateWorktreeDescription, cancelGeneration } from './worktree-description';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
@@ -414,14 +416,27 @@ export function registerIpcHandlers(): void {
     return createSessionWorktree(projectPath, sessionId, sessionName, { linkNodeModules });
   });
 
-  ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false) =>
-    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning)
+  ipcMain.handle('worktree:close', (_event, projectPath: string, worktreePath: string, branchName: string, baseBranch: string, sessionName: string, providerId: ProviderId = 'claude', agentWasRunning = false, sessionId: string = '', parentPreservedSessionId?: string) =>
+    closeSessionWorktree(projectPath, worktreePath, branchName, baseBranch, sessionName, providerId, agentWasRunning, { sessionId, parentPreservedSessionId })
   );
 
   ipcMain.handle('worktree:isEmpty', async (_event, projectPath: string, worktreePath: string, baseBranch: string) => {
     const resolved = resolveAllowedWorktreePath(projectPath, worktreePath);
     if (!resolved) return false;
     return isWorktreeEmpty(resolved, baseBranch);
+  });
+
+  ipcMain.handle('mergeLog:markAbandoned', async (_event, projectPath: string, sessionId: string) => {
+    try {
+      writeLog(
+        projectPath,
+        markAbandoned(readLog(projectPath), sessionId, new Date().toISOString()),
+      );
+      return { ok: true };
+    } catch (err) {
+      console.warn('[merge-log] markAbandoned IPC failed:', err);
+      return { ok: false };
+    }
   });
 
   ipcMain.handle('worktree:rebaseSibling', (_event, worktreePath: string, branchName: string, baseBranch: string) =>
