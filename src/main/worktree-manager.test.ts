@@ -312,16 +312,18 @@ describe('closeSessionWorktree', () => {
 
   it('auto-commits WIP and merges cleanly when base branch is checked out in project root', async () => {
     mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, ' M file.ts\n'); // status --porcelain (dirty)
-    queueResponse(null, '');             // add -A
-    queueResponse(null, '');             // commit
-    queueResponse(null, '2\n');          // rev-list --count
-    queueResponse(null, '');             // merge baseBranch (clean)
-    queueResponse(null, 'main\n');       // symbolic-ref --short HEAD (project root)
-    queueResponse(null, '');             // status --porcelain (project root clean)
-    queueResponse(null, '');             // merge --ff-only
-    queueResponse(null, '');             // worktree remove
-    queueResponse(null, '');             // branch -D
+    queueResponse(null, ' M file.ts\n');       // status --porcelain (dirty)
+    queueResponse(null, '');                    // add -A
+    queueResponse(null, 'M\tfile.ts\n');        // diff --cached --name-status (1 modified)
+    queueResponse(null, ' 1 file changed, 3 insertions(+), 1 deletion(-)\n'); // diff --cached --shortstat
+    queueResponse(null, '');                    // commit
+    queueResponse(null, '2\n');                 // rev-list --count
+    queueResponse(null, '');                    // merge baseBranch (clean)
+    queueResponse(null, 'main\n');              // symbolic-ref --short HEAD (project root)
+    queueResponse(null, '');                    // status --porcelain (project root clean)
+    queueResponse(null, '');                    // merge --ff-only
+    queueResponse(null, '');                    // worktree remove
+    queueResponse(null, '');                    // branch -D
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('merged');
@@ -386,24 +388,31 @@ describe('closeSessionWorktree', () => {
     expect(result.reason).toContain('project root has uncommitted changes');
   });
 
-  it('uses update-ref path when base branch is not checked out in project root', async () => {
+  it('uses update-ref path (compare-and-swap) when base branch is not checked out in project root', async () => {
     mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, '');          // status
-    queueResponse(null, '3\n');       // rev-list
-    queueResponse(null, '');          // merge baseBranch
-    queueResponse(null, 'feature\n'); // symbolic-ref HEAD (not main)
-    queueResponse(null, 'deadbeef1234\n'); // rev-parse HEAD of worktree
-    queueResponse(null, '');          // update-ref
-    queueResponse(null, '');          // worktree remove
-    queueResponse(null, '');          // branch -D
+    queueResponse(null, '');                 // status
+    queueResponse(null, '3\n');              // rev-list
+    queueResponse(null, '');                 // merge baseBranch
+    queueResponse(null, 'feature\n');        // symbolic-ref HEAD (not main)
+    queueResponse(null, 'deadbeef1234\n');   // rev-parse HEAD of worktree
+    queueResponse(null, 'cafebabe0000\n');   // rev-parse refs/heads/main (baseTipBefore)
+    queueResponse(null, '');                 // merge-base --is-ancestor
+    queueResponse(null, '');                 // update-ref (CAS)
+    queueResponse(null, '');                 // worktree remove
+    queueResponse(null, '');                 // branch -D
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('merged');
 
-    // Verify update-ref was called with the correct args
+    // Verify update-ref was called as a compare-and-swap with the expected-old tip
     const updateRefCall = calls.find(c => c.args[0] === 'update-ref');
     expect(updateRefCall).toBeDefined();
-    expect(updateRefCall!.args).toEqual(['update-ref', 'refs/heads/main', 'deadbeef1234']);
+    expect(updateRefCall!.args).toEqual([
+      'update-ref',
+      'refs/heads/main',
+      'deadbeef1234',
+      'cafebabe0000',
+    ]);
   });
 
   it('preserves when auto-commit fails', async () => {
@@ -516,6 +525,98 @@ describe('closeSessionWorktree', () => {
     expect(result.status).toBe('preserved');
     expect(result.reason).toContain('unresolved merge conflicts');
     expect(result.reason).not.toContain('agent was still running');
+  });
+
+  it('preserves worktree when staged diff would delete many files (destructive WIP guard)', async () => {
+    // Root-cause defense against the "worktree was emptied" data-loss
+    // pattern: if git add -A would stage mass deletions, refuse the commit
+    // and preserve the worktree for manual review.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' D a.ts\n D b.ts\n D c.ts\n D d.ts\n D e.ts\n D f.ts\n'); // status (6 deletions)
+    queueResponse(null, '');                                                       // add -A
+    queueResponse(null, 'D\ta.ts\nD\tb.ts\nD\tc.ts\nD\td.ts\nD\te.ts\nD\tf.ts\n'); // name-status
+    queueResponse(null, ' 6 files changed, 0 insertions(+), 120 deletions(-)\n');  // shortstat
+    queueResponse(null, '');                                                        // reset (unstage)
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toMatch(/would delete 6 tracked files/i);
+    expect(result.worktreePath).toBe(wt);
+
+    // commit must never run
+    expect(calls.some(c => c.args[0] === 'commit')).toBe(false);
+    // reset (unstage, not --hard) must run to leave the worktree as-found
+    const resetCall = calls.find(c => c.args[0] === 'reset');
+    expect(resetCall).toBeDefined();
+    expect(resetCall!.args).toEqual(['reset']); // no --hard
+  });
+
+  it('preserves worktree when staged diff removes a huge line count with no additions', async () => {
+    // Secondary destructive trigger: files weren't unlinked, but their
+    // contents were gutted — still a clear "something went wrong" signal.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M big.ts\n');
+    queueResponse(null, '');
+    queueResponse(null, 'M\tbig.ts\n');
+    queueResponse(null, ' 1 file changed, 0 insertions(+), 2000 deletions(-)\n');
+    queueResponse(null, '');                                  // reset
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toMatch(/would remove 2000 lines/i);
+    expect(calls.some(c => c.args[0] === 'commit')).toBe(false);
+  });
+
+  it('preserves worktree when the staged-diff inspection itself fails', async () => {
+    // Fail-closed: if we can't see what's staged, refuse to commit blind.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, ' M file.ts\n');           // status (dirty)
+    queueResponse(null, '');                       // add -A
+    queueResponse(fail('git error'), '');          // diff --cached --name-status fails
+    queueResponse(fail('git error'), '');          // diff --cached --shortstat also fails
+    queueResponse(null, '');                       // reset (unstage)
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toMatch(/could not inspect staged diff/i);
+    expect(calls.some(c => c.args[0] === 'commit')).toBe(false);
+  });
+
+  it('preserves when session HEAD is not a descendant of the base branch tip', async () => {
+    // Guards the update-ref path: if the session somehow ended up NOT
+    // including base's latest commits, refusing the advance prevents a
+    // silent force-write that would drop parallel commits.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                         // status (clean)
+    queueResponse(null, '1\n');                      // rev-list
+    queueResponse(null, '');                         // merge baseBranch
+    queueResponse(null, 'feature\n');                // symbolic-ref HEAD (not main)
+    queueResponse(null, 'deadbeef1234\n');           // rev-parse HEAD of worktree
+    queueResponse(null, 'cafebabe0000\n');           // rev-parse refs/heads/main
+    queueResponse(fail('not ancestor'), '');         // merge-base --is-ancestor fails
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toMatch(/not a descendant/i);
+    expect(calls.some(c => c.args[0] === 'update-ref')).toBe(false);
+  });
+
+  it('preserves when update-ref compare-and-swap fails (base advanced concurrently)', async () => {
+    // If another process advanced the base branch between our read and
+    // our write, the CAS form of update-ref rejects the write.
+    mockFs.existsSync.mockReturnValue(true);
+    queueResponse(null, '');                         // status (clean)
+    queueResponse(null, '1\n');                      // rev-list
+    queueResponse(null, '');                         // merge baseBranch
+    queueResponse(null, 'feature\n');                // symbolic-ref HEAD
+    queueResponse(null, 'deadbeef1234\n');           // rev-parse HEAD of worktree
+    queueResponse(null, 'cafebabe0000\n');           // rev-parse refs/heads/main
+    queueResponse(null, '');                         // merge-base --is-ancestor OK
+    queueResponse(fail('ref update failed'), '');    // update-ref CAS fails
+
+    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
+    expect(result.status).toBe('preserved');
+    expect(result.reason).toMatch(/advanced concurrently/i);
   });
 
   it('reports merge --abort failure separately when -X ours also fails', async () => {
