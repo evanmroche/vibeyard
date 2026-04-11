@@ -13,6 +13,7 @@ import { endShare, onShareChange } from '../sharing/share-manager.js';
 import { openInspector, isInspectorOpen, getInspectedSessionId, closeInspector } from './session-inspector.js';
 import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAvailabilitySnapshot, getProviderCapabilities } from '../provider-availability.js';
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
+import { performManualMerge } from '../worktree-merge-actions.js';
 
 /**
  * Given a pointer event target inside the tab list, returns the session id
@@ -389,6 +390,33 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
     });
   }
 
+  // Merge worktree now — only shown when the session has an attached worktree.
+  // Runs the same merge path the topbar indicator uses. On success, the tab
+  // stays open but its terminal is still rooted at the now-pruned worktree
+  // path — the user is asked to restart the tab via an in-pane banner.
+  const hasWorktree = !!(session.worktreePath && session.worktreeBranch && session.worktreeBaseBranch);
+  const mergeWorktreeItem = document.createElement('div');
+  mergeWorktreeItem.className = 'tab-context-menu-item';
+  mergeWorktreeItem.textContent = 'Merge worktree now';
+  mergeWorktreeItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideTabContextMenu();
+    if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) return;
+    const agentWasRunning = getStatus(session.id) === 'working';
+    void performManualMerge({
+      projectId: project.id,
+      projectPath: project.path,
+      sessionId: session.id,
+      sessionName: session.name,
+      providerId: session.providerId ?? 'claude',
+      worktreePath: session.worktreePath,
+      worktreeBranch: session.worktreeBranch,
+      worktreeBaseBranch: session.worktreeBaseBranch,
+      agentWasRunning,
+      source: 'context-menu',
+    });
+  });
+
   const moveSeparator = document.createElement('div');
   moveSeparator.className = 'tab-context-menu-separator';
   menu.appendChild(moveSeparator);
@@ -402,6 +430,12 @@ function showTabContextMenu(x: number, y: number, project: ProjectRecord, sessio
     inspectSeparator.className = 'tab-context-menu-separator';
     menu.appendChild(inspectSeparator);
     menu.appendChild(inspectItem);
+  }
+  if (hasWorktree) {
+    const worktreeSeparator = document.createElement('div');
+    worktreeSeparator.className = 'tab-context-menu-separator';
+    menu.appendChild(worktreeSeparator);
+    menu.appendChild(mergeWorktreeItem);
   }
   menu.appendChild(closeItem);
   menu.appendChild(separator);
