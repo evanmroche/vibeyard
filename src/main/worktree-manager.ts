@@ -292,6 +292,15 @@ export async function createSessionWorktree(
     await linkNodeModules(projectPath, worktreePath);
   }
 
+  // 8. Best-effort: install the merge-conflict-log symlink so Fix-session
+  // agents see recent conflict history when resolving new merges.
+  try {
+    const { installWorktreeSymlink } = await import('./merge-conflict-log-store');
+    installWorktreeSymlink(projectPath, worktreePath);
+  } catch (err) {
+    console.warn('[merge-log] symlink install failed:', err);
+  }
+
   return { worktreePath, branchName, baseBranch };
 }
 
@@ -488,6 +497,25 @@ export async function closeSessionWorktree(
   try {
     await runGit(worktreePath, ['merge', '--no-edit', baseBranch]);
   } catch {
+    if (sessionId) {
+      try {
+        const files = await getConflictFiles(worktreePath);
+        const { readLog, writeLog } = await import('./merge-conflict-log-store');
+        const { appendEntry } = await import('../shared/merge-conflict-log');
+        const entry = {
+          id: sessionId,
+          branch: branchName,
+          base: baseBranch,
+          sessionName,
+          detectedAt: new Date().toISOString(),
+          files,
+          status: 'unresolved' as const,
+        };
+        writeLog(projectPath, appendEntry(readLog(projectPath), entry));
+      } catch (err) {
+        console.warn('[merge-log] failed to record conflict:', err);
+      }
+    }
     return {
       status: 'preserved',
       reason: 'merge conflict — resolve via Fix session before merging',
@@ -637,7 +665,48 @@ export async function closeSessionWorktree(
     }
   }
 
-  // 6. Prune worktree and branch
+  // 6. Record merge-log resolution (only when closing a Fix session).
+  if (parentPreservedSessionId) {
+    try {
+      const { readLog, writeLog, summarizeResolution } = await import(
+        './merge-conflict-log-store'
+      );
+      const { markResolved } = await import('../shared/merge-conflict-log');
+      const { loadState } = await import('./store');
+      const existing = readLog(projectPath);
+      const entry = existing.find(e => e.id === parentPreservedSessionId);
+      if (entry) {
+        let mergeCommit = '';
+        try {
+          const { stdout } = await runGit(projectPath, ['rev-parse', baseBranch]);
+          mergeCommit = stdout.trim();
+        } catch {
+          // ignore
+        }
+        const aiEnabled =
+          loadState().preferences?.worktreeAiDescription !== false;
+        const resolution = await summarizeResolution({
+          provider: getProvider(providerId),
+          projectPath,
+          mergeCommit,
+          conflictFiles: entry.files,
+          aiEnabled,
+        });
+        writeLog(
+          projectPath,
+          markResolved(existing, parentPreservedSessionId, {
+            resolvedAt: new Date().toISOString(),
+            resolution,
+            mergeCommit: mergeCommit || undefined,
+          }),
+        );
+      }
+    } catch (err) {
+      console.warn('[merge-log] failed to record resolution:', err);
+    }
+  }
+
+  // 7. Prune worktree and branch
   relocateProviderSessionFiles(providerId, worktreePath, projectPath);
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);

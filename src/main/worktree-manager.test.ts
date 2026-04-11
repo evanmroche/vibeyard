@@ -15,7 +15,21 @@ vi.mock('fs', () => ({
   readdirSync: vi.fn(),
   copyFileSync: vi.fn(),
   symlinkSync: vi.fn(),
+  renameSync: vi.fn(),
+  rmSync: vi.fn(),
+  readlinkSync: vi.fn(),
   constants: { COPYFILE_EXCL: 1 },
+}));
+
+// Stub the merge-conflict log store so the worktree-manager tests don't
+// need to model its filesystem writes; we have dedicated coverage for the
+// store in merge-conflict-log-store.test.ts.
+vi.mock('./merge-conflict-log-store', () => ({
+  installWorktreeSymlink: vi.fn(),
+  readLog: vi.fn(() => []),
+  writeLog: vi.fn(),
+  ensureLogDir: vi.fn(),
+  summarizeResolution: vi.fn(async () => 'stub'),
 }));
 
 import { execFile } from 'child_process';
