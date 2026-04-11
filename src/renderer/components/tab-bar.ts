@@ -15,6 +15,7 @@ import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAva
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { getDisplayName } from '../../shared/session-display.js';
+import { formatSyncResult } from '../../shared/git-sync-result.js';
 
 /**
  * Given a pointer event target inside the tab list, returns the session id
@@ -41,6 +42,7 @@ export function computeTopbarVisibility(
 ): Record<string, boolean> {
   return {
     'git-status': items?.gitStatus ?? true,
+    'btn-sync-repo': items?.syncRepo ?? true,
     'btn-help': items?.help ?? true,
     'btn-usage-stats': items?.usageStats ?? true,
     'btn-toggle-terminal': items?.toggleTerminal ?? true,
@@ -70,6 +72,7 @@ const btnAddSession = document.getElementById('btn-add-session')!;
 const btnAddMcpInspector = document.getElementById('btn-add-mcp-inspector')!;
 const btnToggleSwarm = document.getElementById('btn-toggle-swarm')!;
 const btnHelp = document.getElementById('btn-help')!;
+const btnSyncRepo = document.getElementById('btn-sync-repo') as HTMLButtonElement;
 
 let activeContextMenu: HTMLElement | null = null;
 const prevStatus = new Map<string, SessionStatus>();
@@ -88,6 +91,7 @@ export function initTabBar(): void {
   btnAddMcpInspector.addEventListener('click', promptNewMcpInspector);
   btnToggleSwarm.addEventListener('click', () => appState.toggleSwarm());
   btnHelp.addEventListener('click', () => showHelpDialog());
+  btnSyncRepo.addEventListener('click', () => syncActiveProjectRepo());
   gitStatusEl.addEventListener('click', (e) => showBranchContextMenu(e));
 
   // Delegated tab switching. Uses `pointerdown` on the persistent #tab-list
@@ -588,6 +592,60 @@ function render(): void {
 
   // Update swarm toggle button visual
   btnToggleSwarm.style.color = project.layout.mode === 'swarm' ? 'var(--accent)' : '';
+}
+
+const DEFAULT_SYNC_TITLE = 'Sync repo (fetch + push current branch)';
+const SYNC_FEEDBACK_RESET_MS = 5000;
+
+type SyncFeedbackClass = 'syncing' | 'success' | 'error';
+
+const syncButtonState: {
+  inFlight: boolean;
+  resetTimer: number | null;
+} = { inFlight: false, resetTimer: null };
+
+function setSyncFeedback(cls: SyncFeedbackClass | null, title: string): void {
+  btnSyncRepo.classList.remove('syncing', 'success', 'error');
+  if (cls) btnSyncRepo.classList.add(cls);
+  btnSyncRepo.title = title;
+  btnSyncRepo.disabled = cls === 'syncing';
+}
+
+function scheduleSyncReset(): void {
+  if (syncButtonState.resetTimer !== null) window.clearTimeout(syncButtonState.resetTimer);
+  syncButtonState.resetTimer = window.setTimeout(() => {
+    setSyncFeedback(null, DEFAULT_SYNC_TITLE);
+    syncButtonState.resetTimer = null;
+  }, SYNC_FEEDBACK_RESET_MS);
+}
+
+async function syncActiveProjectRepo(): Promise<void> {
+  if (syncButtonState.inFlight) return;
+  const project = appState.activeProject;
+  if (!project) return;
+
+  const liveBranches = project.sessions
+    .map(s => s.worktreeBranch)
+    .filter((b): b is string => typeof b === 'string' && b.length > 0);
+
+  syncButtonState.inFlight = true;
+  setSyncFeedback('syncing', 'Syncing repo\u2026');
+
+  try {
+    const result = await window.vibeyard.git.syncRepo(project.path, liveBranches);
+    const formatted = formatSyncResult(result);
+    if (formatted.level === 'idle') {
+      setSyncFeedback(null, DEFAULT_SYNC_TITLE);
+    } else {
+      setSyncFeedback(formatted.level, formatted.message);
+    }
+    refreshGitStatus();
+  } catch (err) {
+    setSyncFeedback('error', `Sync failed: ${(err as Error).message}`);
+  } finally {
+    syncButtonState.inFlight = false;
+    scheduleSyncReset();
+  }
 }
 
 function renderGitStatus(): void {

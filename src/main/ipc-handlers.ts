@@ -6,10 +6,11 @@ import { execSync } from 'child_process';
 import { spawnPty, spawnShellPty, writePty, resizePty, killPty, isSilencedExit, getPtyCwd } from './pty-manager';
 import { addMcpServer, removeMcpServer } from './claude-cli';
 import type { McpServerConfig } from './claude-cli';
-import { loadState, saveState, PersistedState } from './store';
+import { loadState, saveState, findSessionWorktreeContext, PersistedState } from './store';
 import { startWatching, cleanupSessionStatus } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
+import { syncRepo } from './git-sync';
 import { createSessionWorktree, closeSessionWorktree, getConflictFiles, rebaseSiblingWorktree } from './worktree-manager';
 import { resolveAllowedWorktreePath } from './git-runner';
 import { getWorktreeDiff } from './worktree-diff';
@@ -36,6 +37,8 @@ import {
   setEnabled as setSummaryWatcherEnabled,
 } from './worktree-summary-watcher';
 import { summarizeWorktree } from './worktree-summary';
+import { isSuperYoloEnabled, setSuperYoloEnabled } from './super-yolo-cache';
+export { isSuperYoloEnabled };
 
 /** Cached on every `store:save`; read on the PTY data hot path. */
 let autoDetectDevServerEnabled = true;
@@ -51,32 +54,6 @@ try {
   }
   setSummaryWatcherEnabled(initial.preferences?.worktreeSummaries !== false);
 } catch { /* fall back to enabled default */ }
-
-/**
- * Walk the persisted store to find the session by id and build a
- * WorktreeContext from it. Returns null if the session isn't backed by a
- * Vibeyard worktree. Used by `pty:create` to thread env vars into the PTY
- * and to install the Claude Code guardrail hook.
- */
-function findWorktreeContext(
-  state: PersistedState,
-  sessionId: string,
-): import('./worktree-guardrail/env').WorktreeContext | null {
-  for (const project of state.projects) {
-    const session = project.sessions.find((s) => s.id === sessionId);
-    if (!session) continue;
-    if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
-      return null;
-    }
-    return {
-      worktreePath: session.worktreePath,
-      worktreeBranch: session.worktreeBranch,
-      baseBranch: session.worktreeBaseBranch,
-      projectPath: project.path,
-    };
-  }
-  return null;
-}
 
 /** Locate a session record in the persisted store by id. */
 function findSessionRecord(state: PersistedState, sessionId: string) {
@@ -165,7 +142,7 @@ export function registerIpcHandlers(): void {
     // install the PreToolUse guardrail into the worktree's .claude dir and
     // (b) thread VIBEYARD_* env vars into the PTY for the hook to read.
     const state = loadState();
-    const worktreeContext = findWorktreeContext(state, sessionId);
+    const worktreeContext = findSessionWorktreeContext(state, sessionId);
     const guardrailEnabled = state.preferences?.worktreeGuardrail !== false;
     if (worktreeContext && guardrailEnabled && providerId === 'claude') {
       provider.installWorktreeGuardrails?.(worktreeContext);
@@ -427,6 +404,10 @@ export function registerIpcHandlers(): void {
     const fullPath = path.join(projectPath, filePath);
     return shell.openPath(fullPath);
   });
+
+  ipcMain.handle('git:syncRepo', (_event, projectPath: string, liveBranches?: string[]) =>
+    syncRepo(projectPath, { liveBranches })
+  );
 
   ipcMain.handle('worktree:create', (_event, projectPath: string, sessionId: string, sessionName: string) => {
     const linkNodeModules = loadState().preferences?.worktreeLinkNodeModules !== false;

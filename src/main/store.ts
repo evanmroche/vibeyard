@@ -87,6 +87,32 @@ export function _resetForTesting(): void {
   }
 }
 
+/**
+ * Locate a session by id and return its Vibeyard worktree context if one is
+ * attached. Returns null when the session isn't found or isn't backed by a
+ * worktree. Shared by `ipc-handlers` (to install guardrails + thread env
+ * vars) and `hook-status` (to gate Super YOLO auto-injection).
+ */
+export function findSessionWorktreeContext(
+  state: PersistedState,
+  sessionId: string,
+): { worktreePath: string; worktreeBranch: string; baseBranch: string; projectPath: string } | null {
+  for (const project of state.projects) {
+    const session = project.sessions.find((s) => s.id === sessionId);
+    if (!session) continue;
+    if (!session.worktreePath || !session.worktreeBranch || !session.worktreeBaseBranch) {
+      return null;
+    }
+    return {
+      worktreePath: session.worktreePath,
+      worktreeBranch: session.worktreeBranch,
+      baseBranch: session.worktreeBaseBranch,
+      projectPath: project.path,
+    };
+  }
+  return null;
+}
+
 function writeStateAtomically(state: PersistedState): void {
   try {
     if (!fs.existsSync(STATE_DIR)) {

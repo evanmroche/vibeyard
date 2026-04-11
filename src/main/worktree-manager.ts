@@ -296,11 +296,14 @@ export async function createSessionWorktree(
 }
 
 /**
- * Close a per-session worktree: auto-commit any WIP, merge into base branch
- * (with `-X ours` fallback for conflicts favoring session work), and prune
- * both the worktree and the branch. If a merge conflict can't be
- * auto-resolved or the base branch can't be safely advanced, the worktree is
- * preserved on disk and a reason is returned.
+ * Close a per-session worktree: auto-commit any WIP, merge into base branch,
+ * and prune both the worktree and the branch. On any merge conflict — OR if
+ * the base branch can't be safely advanced — the worktree is preserved on
+ * disk so the user can resolve via the Fix-agent flow.
+ *
+ * Do not reintroduce a `-X ours` retry on conflict: it silently discards any
+ * base-side changes on lines the session also touched, losing bugfixes with
+ * no indication to the user.
  *
  * If `agentWasRunning` is true and the worktree has uncommitted changes,
  * the worktree is preserved without auto-committing so the user can review
@@ -308,8 +311,7 @@ export async function createSessionWorktree(
  *
  * If the worktree has unresolved merge/rebase/cherry-pick/revert state, it
  * is preserved untouched (see the inline comment at the guard below for why
- * auto-committing on top of unmerged entries is unsafe). When the `-X ours`
- * fallback merge is used, the success `reason` explicitly calls that out.
+ * auto-committing on top of unmerged entries is unsafe).
  */
 export async function closeSessionWorktree(
   projectPath: string,
@@ -453,30 +455,19 @@ export async function closeSessionWorktree(
     return { status: 'merged', reason: 'no changes' };
   }
 
-  // 4. Merge base into session branch (brings in any base updates)
-  let conflictsAutoResolved = false;
+  // 4. Merge base into session branch (brings in any base updates).
+  // On any conflict we preserve *without* aborting — the merge failure
+  // leaves MERGE_HEAD + conflict markers on disk, which is exactly what the
+  // Fix-agent flow needs to resolve. Aborting would give the fix-agent a
+  // clean tree and it would report "nothing to do".
   try {
     await runGit(worktreePath, ['merge', '--no-edit', baseBranch]);
   } catch {
-    // First attempt conflicted — abort and retry with -X ours (favor session work)
-    const abortResult = await tryGit(worktreePath, ['merge', '--abort']);
-    try {
-      await runGit(worktreePath, ['merge', '--no-edit', '-X', 'ours', baseBranch]);
-      conflictsAutoResolved = true;
-    } catch {
-      // Both strategies failed — leave the -X ours attempt's conflict state
-      // in place (MERGE_HEAD, unmerged index entries, conflict markers) so
-      // the preserved worktree actually has something for the fix-agent to
-      // resolve. Aborting here would leave a pristine tree and the agent
-      // would report "working tree is clean" when launched.
-      return {
-        status: 'preserved',
-        reason: abortResult === null
-          ? 'merge --abort failed — worktree is in an inconsistent merge state'
-          : 'unresolvable merge conflict',
-        worktreePath,
-      };
-    }
+    return {
+      status: 'preserved',
+      reason: 'merge conflict — resolve via Fix session before merging',
+      worktreePath,
+    };
   }
 
   // 5. Advance the base branch ref to include session commits
@@ -626,12 +617,9 @@ export async function closeSessionWorktree(
   await tryGit(projectPath, ['worktree', 'remove', '--force', worktreePath]);
   await tryGit(projectPath, ['branch', '-D', branchName]);
 
-  const baseReason = `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`;
   return {
     status: 'merged',
-    reason: conflictsAutoResolved
-      ? `${baseReason} — conflicts auto-resolved favoring session work (-X ours)`
-      : baseReason,
+    reason: `${commitsAhead} commit${commitsAhead === 1 ? '' : 's'} merged into ${baseBranch}`,
   };
 }
 

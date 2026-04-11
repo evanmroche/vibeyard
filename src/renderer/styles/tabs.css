@@ -479,6 +479,27 @@
   border-color: var(--border);
 }
 
+.icon-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* Sync-repo button: spinner + transient success/error feedback. */
+#btn-sync-repo.syncing {
+  animation: wmi-spin 1s linear infinite;
+  color: var(--text-primary);
+}
+
+#btn-sync-repo.success {
+  color: #34a853;
+  border-color: #34a85355;
+}
+
+#btn-sync-repo.error {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
+
 /* Tab context menu */
 .tab-context-menu {
   position: fixed;

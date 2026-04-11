@@ -17,8 +17,14 @@ const MAX_BUFFER = 2048;
 // CSI-style (`\x1b[...<letter>`) and OSC-style (`\x1b]...\x07` or `\x1b]...\x1b\\`).
 const ANSI_REGEX = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
+// Hostnames we treat as "local dev server" for detection purposes:
+//   - bare `localhost`
+//   - loopback IPv4 (`127.0.0.1`, `0.0.0.0`)
+//   - loopback IPv6 literal (`[::1]`) — Vite/Nuxt print this when `host: true`
+//   - any `*.localhost` / `*.local` / `*.test` subdomain (Tauri uses
+//     `tauri.localhost`; dnsmasq setups commonly use `*.test`)
 const LOCALHOST_URL_REGEX =
-  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d+(?:\/[^\s"'<>)\]]*)?/g;
+  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[a-zA-Z0-9][a-zA-Z0-9-]*\.(?:localhost|local|test)):\d+(?:\/[^\s"'<>)\]]*)?/g;
 
 interface SessionState {
   buffer: string;

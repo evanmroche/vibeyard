@@ -488,48 +488,26 @@ describe('closeSessionWorktree', () => {
     expect(result.reason).toContain('2 commits merged into main');
   });
 
-  it('falls back to -X ours when first merge attempt conflicts', async () => {
+  it('preserves the worktree on first merge conflict (no -X ours fallback)', async () => {
+    // Regression for the silent data-loss vector in the old `-X ours`
+    // retry: if base shipped a bugfix on lines the session also touched,
+    // `-X ours` would discard it. We now preserve on first conflict so the
+    // user resolves via the Fix-agent flow.
     mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, '');           // status (clean)
-    queueResponse(null, '1\n');        // rev-list
+    queueResponse(null, '');             // status (clean)
+    queueResponse(null, '1\n');          // rev-list
     queueResponse(fail('CONFLICT'), ''); // merge (fails)
-    queueResponse(null, '');           // merge --abort
-    queueResponse(null, '');           // merge -X ours (succeeds)
-    queueResponse(null, 'main\n');     // symbolic-ref HEAD
-    queueResponse(null, '');           // status (project root clean)
-    queueResponse(null, '');           // merge --ff-only
-    queueResponse(null, '');           // worktree remove
-    queueResponse(null, '');           // branch -D
-
-    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
-    expect(result.status).toBe('merged');
-    expect(result.reason).toContain('1 commit merged into main');
-    expect(result.reason).toContain('conflicts auto-resolved favoring session work');
-    expect(result.reason).toContain('-X ours');
-  });
-
-  it('preserves when -X ours also fails, leaving merge state intact for the fix-agent', async () => {
-    mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, '');
-    queueResponse(null, '1\n');
-    queueResponse(fail('CONFLICT'), '');
-    queueResponse(null, '');             // abort
-    queueResponse(fail('CONFLICT'), ''); // -X ours also fails
 
     const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
     expect(result.status).toBe('preserved');
-    expect(result.reason).toContain('unresolvable merge conflict');
+    expect(result.reason).toContain('merge conflict');
     expect(result.worktreePath).toBe(wt);
 
-    // Regression: the failed -X ours attempt must NOT be aborted. Aborting
-    // would wipe MERGE_HEAD / conflict markers, and the fix-agent launched
-    // from the preserved worktree dropdown would find a clean tree with
-    // nothing to resolve.
+    // No abort, no -X ours retry — the failed merge leaves MERGE_HEAD +
+    // conflict markers on disk, which is what the Fix-agent flow needs.
     const mergeCalls = calls.filter(c => c.args[0] === 'merge');
     expect(mergeCalls.map(c => c.args)).toEqual([
       ['merge', '--no-edit', 'main'],
-      ['merge', '--abort'],              // only the first-strategy abort
-      ['merge', '--no-edit', '-X', 'ours', 'main'],
     ]);
   });
 
@@ -817,23 +795,6 @@ describe('closeSessionWorktree', () => {
     expect(result.reason).toMatch(/advanced concurrently/i);
   });
 
-  it('reports merge --abort failure separately when -X ours also fails', async () => {
-    // If the first merge conflicts AND `git merge --abort` itself fails
-    // (corrupt index, lock file, etc.), the `-X ours` retry is doomed
-    // because the merge state is still in place. Reason should blame the
-    // broken abort, not the conflict.
-    mockFs.existsSync.mockReturnValue(true);
-    queueResponse(null, '');              // status (clean)
-    queueResponse(null, '1\n');           // rev-list
-    queueResponse(fail('CONFLICT'), '');  // merge baseBranch fails
-    queueResponse(fail('abort failed'), ''); // merge --abort fails
-    queueResponse(fail('CONFLICT'), '');  // merge -X ours also fails
-
-    const result = await closeSessionWorktree('/repo', wt, 'vibeyard/abc', 'main', 'test');
-    expect(result.status).toBe('preserved');
-    expect(result.reason).toContain('merge --abort failed');
-    expect(result.reason).toContain('inconsistent merge state');
-  });
 });
 
 describe('rebaseSiblingWorktree', () => {

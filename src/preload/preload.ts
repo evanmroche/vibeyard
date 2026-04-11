@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, WorktreeDiffResult, WorktreeGeneratedDescription, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
+import type { SyncRepoResult } from '../shared/git-sync-result';
 
 export type { CostData } from '../shared/types';
 
@@ -76,6 +77,7 @@ export interface VibeyardApi {
     listBranches(path: string): Promise<{ name: string; current: boolean }[]>;
     checkoutBranch(path: string, branch: string): Promise<void>;
     createBranch(path: string, branch: string): Promise<void>;
+    syncRepo(path: string, liveBranches?: string[]): Promise<SyncRepoResult>;
     watchProject(path: string): void;
     onChanged(callback: () => void): () => void;
   };
@@ -251,6 +253,7 @@ const api: VibeyardApi = {
     listBranches: (path: string) => ipcRenderer.invoke('git:listBranches', path),
     checkoutBranch: (path: string, branch: string) => ipcRenderer.invoke('git:checkoutBranch', path, branch),
     createBranch: (path: string, branch: string) => ipcRenderer.invoke('git:createBranch', path, branch),
+    syncRepo: (path: string, liveBranches?: string[]) => ipcRenderer.invoke('git:syncRepo', path, liveBranches),
     watchProject: (path: string) => ipcRenderer.send('git:watchProject', path),
     onChanged: (callback: () => void) => onChannel('git:changed', callback),
   },

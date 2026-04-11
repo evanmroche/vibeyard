@@ -110,7 +110,7 @@ export function spawnPty(
     baseEnv.PORT = String(assignedPort);
   }
   const env = provider.buildEnv(sessionId, baseEnv);
-  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd });
+  const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd, superYolo });
   const shell = provider.resolveBinaryPath();
 
   const ptyProcess = pty.spawn(shell, args, {
