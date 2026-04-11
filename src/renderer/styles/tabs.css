@@ -146,7 +146,7 @@
 /*
  * Dev-server badge — appears on a CLI session's tab when the detector has
  * scraped a `Local: http://localhost:*` URL from the PTY output. Click to
- * open (or switch to) a browser tab linked to this worktree's dev server.
+ * toggle the embedded browser view in place of the terminal.
  */
 .tab-dev-server-badge {
   display: inline-flex;
@@ -168,6 +168,16 @@
 
 .tab-dev-server-badge:hover {
   background: rgba(15, 155, 88, 0.28);
+}
+
+.tab-dev-server-badge.active {
+  background: #0f9b58;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(15, 155, 88, 0.4);
+}
+
+.tab-dev-server-badge.active:hover {
+  background: #0d8a4d;
 }
 
 /* Git status indicator */

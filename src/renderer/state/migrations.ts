@@ -93,6 +93,35 @@ export function migrateLoadedState(loaded: PersistedState): void {
       delete (project as Record<string, unknown>).recentlyClosedTabs;
     }
   }
+
+  // Any `browser-tab` session with a `linkedCliSessionId` was auto-created
+  // by the pre-embedded-view flow as a standalone sibling tab. Hide it so
+  // it renders as an embedded view behind the 🌐 toggle instead of a
+  // separate tab. Fix any `activeSessionId` or split pane pointing at a
+  // now-hidden session.
+  for (const project of loaded.projects) {
+    for (const session of project.sessions) {
+      if (session.type === 'browser-tab' && session.linkedCliSessionId && !session.hiddenFromTabBar) {
+        session.hiddenFromTabBar = true;
+      }
+    }
+
+    const hiddenIds = new Set(project.sessions.filter((s) => s.hiddenFromTabBar).map((s) => s.id));
+    if (hiddenIds.size === 0) continue;
+
+    if (project.activeSessionId && hiddenIds.has(project.activeSessionId)) {
+      const hiddenSession = project.sessions.find((s) => s.id === project.activeSessionId);
+      const linkedId = hiddenSession?.linkedCliSessionId;
+      const linkedVisible = linkedId ? project.sessions.find((s) => s.id === linkedId && !s.hiddenFromTabBar) : undefined;
+      project.activeSessionId = linkedVisible?.id
+        ?? project.sessions.find((s) => !s.hiddenFromTabBar)?.id
+        ?? null;
+    }
+
+    if (project.layout?.splitPanes?.length) {
+      project.layout.splitPanes = project.layout.splitPanes.filter((id) => !hiddenIds.has(id));
+    }
+  }
 }
 
 /**

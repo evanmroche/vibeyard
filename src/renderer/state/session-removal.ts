@@ -3,7 +3,7 @@ import { getCost } from '../session-cost.js';
 import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
 import { MAX_RECENTLY_CLOSED_TABS, MAX_SESSION_NAME_LENGTH, type StateContext } from './defaults.js';
 import { archiveSessionImpl } from './session-history.js';
-import { createLinkedBrowserTabSilentImpl } from './sessions.js';
+import { createLinkedBrowserTabSilentImpl, findLinkedBrowserTab } from './sessions.js';
 
 export function findSessionByIdImpl(ctx: StateContext, sessionId: string): SessionRecord | undefined {
   for (const project of ctx.state.projects) {
@@ -16,15 +16,6 @@ export function findSessionByIdImpl(ctx: StateContext, sessionId: string): Sessi
 export function removeSessionImpl(ctx: StateContext, projectId: string, sessionId: string): void {
   const project = ctx.state.projects.find((p) => p.id === projectId);
   if (!project) return;
-
-  // A linked browser tab exists only to mirror this CLI session's dev
-  // server — cascade-close it so the browser doesn't outlive its reason.
-  const linkedBrowserIds = project.sessions
-    .filter((s) => s.type === 'browser-tab' && s.linkedCliSessionId === sessionId)
-    .map((s) => s.id);
-  for (const id of linkedBrowserIds) {
-    removeSessionImpl(ctx, projectId, id);
-  }
 
   const closedIndex = project.sessions.findIndex((s) => s.id === sessionId);
   if (closedIndex === -1) return;
@@ -80,16 +71,38 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
         providerId: session.providerId,
       };
 
+  // Sibling browser-tab sessions following this CLI session's dev server:
+  //  - Hidden ones (auto-created for the 🌐 toggle) are fully removed.
+  //  - Visible (user-created) ones are just unlinked — the user may still
+  //    want whatever URL they had loaded.
+  const hiddenLinkedBrowserIds: string[] = [];
+  for (const sibling of project.sessions) {
+    if (sibling.type !== 'browser-tab' || sibling.linkedCliSessionId !== sessionId) continue;
+    if (sibling.hiddenFromTabBar) {
+      hiddenLinkedBrowserIds.push(sibling.id);
+    } else {
+      sibling.linkedCliSessionId = undefined;
+    }
+  }
+
   project.sessions.splice(closedIndex, 1);
   ctx.pruneNav(sessionId);
   if (project.activeSessionId === sessionId) {
-    if (project.sessions.length === 0) {
-      project.activeSessionId = null;
-    } else {
-      // Fall back to the previous sibling (or the first tab if closing index 0).
-      const newIdx = closedIndex > 0 ? closedIndex - 1 : 0;
-      project.activeSessionId = project.sessions[newIdx].id;
+    // Hidden sessions (e.g. embedded browsers) must never become active:
+    // prefer the nearest visible session before the closed index, else
+    // the first visible session after it.
+    let fallback: SessionRecord | undefined;
+    for (let i = closedIndex - 1; i >= 0 && !fallback; i--) {
+      if (!project.sessions[i].hiddenFromTabBar) fallback = project.sessions[i];
+    }
+    for (let i = closedIndex; i < project.sessions.length && !fallback; i++) {
+      if (!project.sessions[i].hiddenFromTabBar) fallback = project.sessions[i];
+    }
+    if (fallback) {
+      project.activeSessionId = fallback.id;
       ctx.pushNav(project.activeSessionId);
+    } else {
+      project.activeSessionId = null;
     }
   }
   project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== sessionId);
@@ -97,6 +110,22 @@ export function removeSessionImpl(ctx: StateContext, projectId: string, sessionI
   ctx.emit('session-removed', { projectId, sessionId, ...worktreeFields, evictedClosedTabs });
   ctx.emit('session-changed');
   if (shouldSnapshot) ctx.emit('recently-closed-changed', projectId);
+
+  // Inline removal (not via removeSessionImpl) so hidden siblings never
+  // land in `recentlyClosedTabs` — they only exist while the CLI session
+  // that owns them is alive.
+  for (const hiddenId of hiddenLinkedBrowserIds) {
+    const idx = project.sessions.findIndex((s) => s.id === hiddenId);
+    if (idx === -1) continue;
+    project.sessions.splice(idx, 1);
+    ctx.pruneNav(hiddenId);
+    project.layout.splitPanes = project.layout.splitPanes.filter((id) => id !== hiddenId);
+    ctx.emit('session-removed', { projectId, sessionId: hiddenId });
+  }
+  if (hiddenLinkedBrowserIds.length > 0) {
+    ctx.persist();
+    ctx.emit('session-changed');
+  }
 }
 
 export function removeAllSessionsImpl(ctx: StateContext, projectId: string): void {
@@ -310,9 +339,7 @@ export function setDetectedDevServerUrlImpl(
 
   cliSession.detectedDevServerUrl = url;
 
-  const linked = targetProject.sessions.find(
-    (s) => s.type === 'browser-tab' && s.linkedCliSessionId === sessionId,
-  );
+  const linked = findLinkedBrowserTab(targetProject, sessionId);
   if (linked) {
     if (isStaleLocalUrl(linked.browserTabUrl) && linked.browserTabUrl !== url) {
       linked.browserTabUrl = url;
