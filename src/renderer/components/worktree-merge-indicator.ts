@@ -9,6 +9,7 @@ import { getStatus as getSessionStatus } from '../session-activity.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { launchConflictFix } from './worktree-fix-launcher.js';
 import { openConflictDetailsModal } from './worktree-conflict-details-modal.js';
+import { openPendingDetailsModal } from './worktree-pending-details-modal.js';
 import { dismissPreservedWorktree } from './worktree-dismiss.js';
 
 /**
@@ -21,7 +22,7 @@ import { dismissPreservedWorktree } from './worktree-dismiss.js';
  *  - 'snapshot' rows come from `project.recentlyClosedTabs`. Merging them
  *    drops the snapshot entry on success (the tab is already gone).
  */
-interface PendingMergeEntry {
+export interface PendingMergeEntry {
   origin: 'active' | 'snapshot';
   sessionId: string;
   sessionName: string;
@@ -468,17 +469,16 @@ function buildPendingRow(entry: PendingMergeEntry): HTMLElement {
   });
   actions.appendChild(mergeBtn);
 
-  const revealBtn = document.createElement('button');
-  revealBtn.className = 'action details';
-  revealBtn.textContent = 'Reveal';
-  revealBtn.title = 'Show the worktree directory in Finder';
-  revealBtn.addEventListener('click', (e) => {
+  const detailsBtn = document.createElement('button');
+  detailsBtn.className = 'action details';
+  detailsBtn.textContent = 'Details';
+  detailsBtn.title = 'Show diff and AI-generated description for this worktree';
+  detailsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    window.vibeyard.worktree
-      .reveal(entry.projectPath, entry.worktreePath)
-      .catch(err => console.warn('[worktree] reveal failed:', err));
+    closeDropdown();
+    openPendingDetailsModal(entry);
   });
-  actions.appendChild(revealBtn);
+  actions.appendChild(detailsBtn);
 
   row.appendChild(actions);
 

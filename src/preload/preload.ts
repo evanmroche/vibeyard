@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
+import type { CostData, ProviderId, CliProviderMeta, StatsCache, ReadinessResult, ToolFailureData, SettingsWarningData, SettingsValidationResult, StatusLineConflictData, InspectorEvent, ProviderConfig, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult, WorktreeDiffResult, WorktreeGeneratedDescription, ClaudeUsageSnapshot, ForwardedInput } from '../shared/types';
 
 export type { CostData } from '../shared/types';
 
@@ -73,6 +73,9 @@ export interface VibeyardApi {
     rebaseSibling(worktreePath: string, branchName: string, baseBranch: string): Promise<WorktreeRebaseResult>;
     reveal(projectPath: string, worktreePath: string): Promise<string>;
     getConflictFiles(projectPath: string, worktreePath: string): Promise<string[]>;
+    getDiff(projectPath: string, worktreePath: string, baseBranch: string): Promise<WorktreeDiffResult>;
+    generateDescription(projectPath: string, worktreePath: string, baseBranch: string, branchName: string, requestId: string, diffText?: string): Promise<WorktreeGeneratedDescription>;
+    cancelGenerateDescription(requestId: string): void;
   };
   update: {
     checkNow(): Promise<void>;
@@ -240,6 +243,13 @@ const api: VibeyardApi = {
       ipcRenderer.invoke('worktree:reveal', projectPath, worktreePath),
     getConflictFiles: (projectPath: string, worktreePath: string) =>
       ipcRenderer.invoke('worktree:getConflictFiles', projectPath, worktreePath),
+    getDiff: (projectPath: string, worktreePath: string, baseBranch: string) =>
+      ipcRenderer.invoke('worktree:getDiff', projectPath, worktreePath, baseBranch),
+    generateDescription: (projectPath: string, worktreePath: string, baseBranch: string, branchName: string, requestId: string, diffText?: string) =>
+      ipcRenderer.invoke('worktree:generateDescription', projectPath, worktreePath, baseBranch, branchName, requestId, diffText),
+    cancelGenerateDescription: (requestId: string) => {
+      ipcRenderer.send('worktree:cancelGenerateDescription', requestId);
+    },
   },
   update: {
     checkNow: () => ipcRenderer.invoke('update:checkNow'),

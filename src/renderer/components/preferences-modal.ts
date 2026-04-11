@@ -314,6 +314,25 @@ export function showPreferencesModal(): void {
       devServerRow.appendChild(devServerCheckbox);
       content.appendChild(devServerRow);
 
+      const aiDescRow = document.createElement('div');
+      aiDescRow.className = 'modal-toggle-field';
+
+      const aiDescLabel = document.createElement('label');
+      aiDescLabel.htmlFor = 'pref-worktree-ai-description';
+      aiDescLabel.textContent = 'AI-generated merge descriptions (pending Details modal)';
+
+      const aiDescCheckbox = document.createElement('input');
+      aiDescCheckbox.type = 'checkbox';
+      aiDescCheckbox.id = 'pref-worktree-ai-description';
+      aiDescCheckbox.checked = appState.preferences.worktreeAiDescription !== false;
+      aiDescCheckbox.addEventListener('change', () => {
+        appState.setPreference('worktreeAiDescription', aiDescCheckbox.checked);
+      });
+
+      aiDescRow.appendChild(aiDescLabel);
+      aiDescRow.appendChild(aiDescCheckbox);
+      content.appendChild(aiDescRow);
+
     } else if (section === 'appearance') {
       const themeRow = document.createElement('div');
       themeRow.className = 'modal-toggle-field';

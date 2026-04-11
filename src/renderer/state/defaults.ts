@@ -39,6 +39,7 @@ export const defaultPreferences: Preferences = {
   worktreeLinkNodeModules: true,
   autoClearResolvedConflicts: true,
   autoDetectDevServer: true,
+  worktreeAiDescription: true,
   theme: 'midnight-red',
   readinessExcludedProviders: [],
   sidebarFooterMode: 'cost',
