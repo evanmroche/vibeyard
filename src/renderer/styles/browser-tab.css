@@ -789,6 +789,99 @@ body.sidebar-resizing .browser-webview {
   background: rgba(15, 155, 88, 0.22);
 }
 
+/*
+ * Error recovery overlay — shown on top of the webview when the page fails
+ * to load, the renderer crashes, or the page becomes unresponsive. Lives in
+ * the parent DOM so a dead render process can't take it down too.
+ */
+.browser-error-overlay {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
+  backdrop-filter: blur(2px);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.browser-error-overlay.visible {
+  display: flex;
+}
+
+.browser-error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 22px 26px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.browser-error-icon {
+  font-size: 26px;
+  line-height: 1;
+  color: var(--text-secondary);
+}
+
+.browser-error-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.browser-error-detail {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: pre-line;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.browser-error-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.browser-error-retry {
+  height: 28px;
+  padding: 0 14px;
+  background: var(--accent);
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.browser-error-retry:hover {
+  opacity: 0.9;
+}
+
+.browser-error-dismiss {
+  height: 28px;
+  padding: 0 14px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.browser-error-dismiss:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 /* Tab badge */
 .tab-browser-badge {
   font-size: 9px;

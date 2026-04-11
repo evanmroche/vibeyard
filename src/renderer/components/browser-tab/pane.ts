@@ -20,6 +20,7 @@ import {
   sendToCustomSession,
   sendToNewSession,
 } from './session-integration.js';
+import { createBrowserErrorOverlay, shouldIgnoreLoadFailure } from './browser-error-overlay.js';
 
 /**
  * Resolve the CLI session (and its containing project) that a given
@@ -205,6 +206,13 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
   webview.className = 'browser-webview';
   webview.setAttribute('allowpopups', '');
   viewportContainer.appendChild(webview);
+
+  // Recovery UI for a failed load or a crashed renderer. Rendered in the
+  // parent DOM (not inside the webview) so a dead render process can't
+  // take it down with it.
+  const errorOverlay = createBrowserErrorOverlay();
+  viewportContainer.appendChild(errorOverlay.element);
+
   el.appendChild(viewportContainer);
 
   const inspectPanel = document.createElement('div');
@@ -542,9 +550,54 @@ export function createBrowserTabPane(sessionId: string, url?: string): void {
 
   webview.addEventListener('did-start-loading', () => {
     reloadBtn.classList.add('loading');
+    errorOverlay.hide();
   });
   webview.addEventListener('did-stop-loading', () => {
     reloadBtn.classList.remove('loading');
+  });
+
+  // After render-process-gone, webview.reload() can't spin up a fresh
+  // renderer — bouncing src through about:blank forces Chromium to tear
+  // the dead process down and create a new one. Same trick recovers
+  // did-fail-load by re-issuing the load.
+  const retryWebview = (): void => {
+    const target = instance.urlInput.value || webview.src;
+    if (!target) return;
+    webview.src = 'about:blank';
+    setTimeout(() => { webview.src = target; }, 0);
+  };
+
+  const showError = (title: string, detail: string): void => {
+    errorOverlay.show({ title, detail, onRetry: retryWebview });
+  };
+
+  webview.addEventListener('did-fail-load', ((e: Event & {
+    errorCode: number;
+    errorDescription: string;
+    validatedURL: string;
+    isMainFrame: boolean;
+  }) => {
+    if (shouldIgnoreLoadFailure(e.errorCode, e.isMainFrame)) return;
+    showError(
+      'Can\u2019t load this page',
+      `${e.errorDescription || 'Unknown error'}\n${e.validatedURL}`,
+    );
+  }) as EventListener);
+
+  webview.addEventListener('render-process-gone', ((e: Event & {
+    details?: { reason?: string };
+  }) => {
+    showError(
+      'Browser crashed',
+      `The embedded browser\u2019s render process exited (${e.details?.reason ?? 'unknown'}).`,
+    );
+  }) as EventListener);
+
+  webview.addEventListener('unresponsive', () => {
+    showError(
+      'Browser unresponsive',
+      'The page has stopped responding. Retrying will reload it.',
+    );
   });
 
   webview.addEventListener('ipc-message', ((e: CustomEvent) => {
