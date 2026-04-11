@@ -26,7 +26,6 @@ import {
   addDiffViewerSessionImpl,
   addRemoteSessionImpl,
   addBrowserTabSessionImpl,
-  findOrCreateLinkedBrowserTabImpl,
   addFileReaderSessionImpl,
   addMcpInspectorSessionImpl,
   reopenClosedTabImpl,
@@ -511,10 +510,6 @@ class AppState {
     if (!session || session.assignedDevPort === port) return;
     session.assignedDevPort = port;
     this.emit('session-changed');
-  }
-
-  findOrCreateLinkedBrowserTab(projectId: string, cliSessionId: string): SessionRecord | undefined {
-    return findOrCreateLinkedBrowserTabImpl(this, projectId, cliSessionId);
   }
 
   renameSession(projectId: string, sessionId: string, name: string, userRenamed?: boolean): void {

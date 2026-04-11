@@ -62,6 +62,11 @@ import {
   getBrowserTabInstance,
 } from './browser-tab-pane.js';
 import { quickNewSession } from './tab-bar.js';
+import {
+  isBrowserViewActive,
+  findLinkedHiddenBrowser,
+  clearBrowserView,
+} from './embedded-browser-view.js';
 
 const container = document.getElementById('terminal-container')!;
 
@@ -199,6 +204,8 @@ async function onSessionRemoved(data: unknown): Promise<void> {
   // session-activity.removeSession() which clears it. Used downstream to bail
   // out of the silent auto-commit when the agent was mid-turn.
   const agentWasRunning = getSessionStatus(sessionId) === 'working';
+
+  clearBrowserView(sessionId);
 
   if (getFileReaderInstance(sessionId)) {
     destroyFileReaderPane(sessionId);
@@ -392,6 +399,19 @@ function renderTabMode(project: ProjectRecord): void {
   if (activeSession?.type && activeSession.type !== 'claude') {
     attachNonCliPane(activeSession, container, false);
     return;
+  }
+
+  // 🌐 toggle: swap the terminal pane out for its hidden linked browser,
+  // keeping the terminal instance alive behind it.
+  if (isBrowserViewActive(activeId)) {
+    const linkedBrowser = findLinkedHiddenBrowser(project, activeId);
+    if (linkedBrowser) {
+      if (!getBrowserTabInstance(linkedBrowser.id)) {
+        createBrowserTabPane(linkedBrowser.id, linkedBrowser.browserTabUrl);
+      }
+      attachNonCliPane(linkedBrowser, container, false);
+      return;
+    }
   }
 
   attachToContainer(activeId, container);

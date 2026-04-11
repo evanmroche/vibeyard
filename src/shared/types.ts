@@ -221,6 +221,12 @@ export interface SessionRecord {
   shareMode?: 'readonly' | 'readwrite';
   browserTabUrl?: string;
   /**
+   * When `true`, this session is not rendered in the tab bar. Used for the
+   * auto-created `browser-tab` session that silently follows a CLI session's
+   * dev server — the user reveals it via the 🌐 toggle on the CLI tab.
+   */
+  hiddenFromTabBar?: boolean;
+  /**
    * URL of a dev server detected in this CLI session's PTY output.
    * Stripped on state load (`migrations.ts`) because dev servers don't
    * survive app restarts.

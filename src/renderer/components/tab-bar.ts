@@ -15,6 +15,7 @@ import { loadProviderAvailability, hasMultipleAvailableProviders, getProviderAva
 import { initWorktreeMergeIndicator } from './worktree-merge-indicator.js';
 import { performManualMerge } from '../worktree-merge-actions.js';
 import { getDisplayName } from '../../shared/session-display.js';
+import { isBrowserViewActive, toggleBrowserView } from './embedded-browser-view.js';
 import { formatSyncResult } from '../../shared/git-sync-result.js';
 
 /**
@@ -464,6 +465,11 @@ function hideTabContextMenu(): void {
   }
 }
 
+function devServerBadgeHtml(url: string, active: boolean): string {
+  const title = active ? 'Show terminal' : `Show embedded browser (${esc(url)})`;
+  return `<button class="tab-dev-server-badge${active ? ' active' : ''}" type="button" title="${title}" aria-label="Toggle embedded browser view" aria-pressed="${active}">🌐</button>`;
+}
+
 function render(): void {
   if (tabListEl.querySelector('.tab-name input')) return;
   tabListEl.innerHTML = '';
@@ -471,6 +477,7 @@ function render(): void {
   if (!project) return;
 
   for (const session of project.sessions) {
+    if (session.hiddenFromTabBar) continue;
     const tab = document.createElement('div');
     const isActive = session.id === project.activeSessionId;
     const unread = !isActive && isUnread(session.id);
@@ -496,7 +503,7 @@ function render(): void {
     const statusDot = isSpecial ? '' : `<span class="tab-status ${getStatus(session.id)}"></span>`;
     const showDevServerBadge = !isSpecial && !!session.detectedDevServerUrl;
     const devServerBadge = showDevServerBadge
-      ? `<button class="tab-dev-server-badge" type="button" title="Open linked browser (${esc(session.detectedDevServerUrl!)})" aria-label="Open linked browser for this worktree">🌐</button>`
+      ? devServerBadgeHtml(session.detectedDevServerUrl!, isBrowserViewActive(session.id))
       : '';
     tab.innerHTML = `
       ${statusDot}
@@ -531,10 +538,11 @@ function render(): void {
       appState.removeSession(project.id, session.id);
     });
 
-    // Dev-server badge: open (or switch to) the linked browser tab. The
-    // delegated tab-switch listener ignores this element via tabIdFromEventTarget.
+    // Dev-server badge: toggle the embedded browser view in-place. The
+    // delegated tab-switch listener ignores this element via
+    // tabIdFromEventTarget, so clicking here doesn't also activate the tab.
     tab.querySelector('.tab-dev-server-badge')?.addEventListener('click', () => {
-      appState.findOrCreateLinkedBrowserTab(project.id, session.id);
+      toggleBrowserView(project.id, session.id);
     });
 
     tab.addEventListener('dragstart', (e) => {

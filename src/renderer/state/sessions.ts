@@ -1,6 +1,5 @@
 import type { PreservedWorktreeRecord, ProjectRecord, ProviderId, SessionRecord } from '../../shared/types.js';
 import { getProviderCapabilities } from '../provider-availability.js';
-import { isStaleLocalUrl } from '../components/browser-tab/navigation.js';
 import type { StateContext } from './defaults.js';
 
 /**
@@ -150,50 +149,24 @@ export function addRemoteSessionImpl(
 }
 
 /**
- * Find the browser-tab session linked to `cliSessionId`, or create one at
- * the CLI session's currently detected dev-server URL. Called only from the
- * 🌐 badge click on a CLI session tab — never automatically.
+ * Find the `browser-tab` session (if any) that's following `cliSessionId`'s
+ * dev server. Shared by the auto-create path, cascade-removal, and the
+ * embedded-browser toggle.
  */
-export function findOrCreateLinkedBrowserTabImpl(
-  ctx: StateContext,
-  projectId: string,
+export function findLinkedBrowserTab(
+  project: ProjectRecord,
   cliSessionId: string,
 ): SessionRecord | undefined {
-  const project = ctx.state.projects.find((p) => p.id === projectId);
-  if (!project) return undefined;
-  const cliSession = project.sessions.find((s) => s.id === cliSessionId);
-  if (!cliSession) return undefined;
-
-  const existing = project.sessions.find(
+  return project.sessions.find(
     (s) => s.type === 'browser-tab' && s.linkedCliSessionId === cliSessionId,
   );
-  if (existing) {
-    const detected = cliSession.detectedDevServerUrl;
-    if (detected && existing.browserTabUrl !== detected && isStaleLocalUrl(existing.browserTabUrl)) {
-      existing.browserTabUrl = detected;
-      ctx.emit('linked-browser-url-changed', { sessionId: existing.id, url: detected });
-    }
-    return activateExisting(ctx, project, existing);
-  }
-
-  const session: SessionRecord = {
-    id: crypto.randomUUID(),
-    name: `Browser: ${cliSession.name}`,
-    type: 'browser-tab',
-    browserTabUrl: cliSession.detectedDevServerUrl,
-    linkedCliSessionId: cliSessionId,
-    cliSessionId: null,
-    createdAt: new Date().toISOString(),
-  };
-  commitNewSession(ctx, project, session);
-  return session;
 }
 
 /**
- * Create a linked browser-tab session without activating it or pushing
- * nav history. Intentionally does not go through `commitNewSession` —
- * the auto-open-browser flow must not steal focus from the CLI session
- * whose output just triggered it.
+ * Create a hidden linked browser-tab session that silently follows `cliSession`'s
+ * dev server. Not shown in the tab bar — the user reveals it via the 🌐 toggle
+ * on the CLI tab, which flips embedded-browser-view's visible set. Does not
+ * activate the session, push nav history, or steal focus.
  */
 export function createLinkedBrowserTabSilentImpl(
   ctx: StateContext,
@@ -207,6 +180,7 @@ export function createLinkedBrowserTabSilentImpl(
     type: 'browser-tab',
     browserTabUrl: url,
     linkedCliSessionId: cliSession.id,
+    hiddenFromTabBar: true,
     cliSessionId: null,
     createdAt: new Date().toISOString(),
   };
