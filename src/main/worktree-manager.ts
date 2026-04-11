@@ -48,6 +48,83 @@ async function tryGit(cwd: string, args: string[]): Promise<GitRun | null> {
   }
 }
 
+// Hard-coded thresholds for the destructive-WIP guard. Tuned conservatively
+// to avoid false positives on normal refactors while still catching the
+// "worktree was empty, committed mass deletions" failure mode.
+const DESTRUCTIVE_FILE_DELETE_THRESHOLD = 5;
+const DESTRUCTIVE_LINE_DELETE_THRESHOLD = 500;
+const DESTRUCTIVE_LINE_RATIO = 10;
+
+interface StagedDiffStats {
+  filesDeleted: number;
+  filesAdded: number;
+  linesAdded: number;
+  linesRemoved: number;
+}
+
+/**
+ * Read the currently-staged diff in the worktree and return file/line
+ * counts. Returns null on any git failure — callers treat null as
+ * "unknown" and should preserve the worktree to stay on the safe side.
+ */
+async function readStagedDiffStats(worktreePath: string): Promise<StagedDiffStats | null> {
+  try {
+    const [nameStatus, shortstat] = await Promise.all([
+      runGit(worktreePath, ['diff', '--cached', '--name-status']),
+      runGit(worktreePath, ['diff', '--cached', '--shortstat']),
+    ]);
+
+    let filesDeleted = 0;
+    let filesAdded = 0;
+    for (const line of nameStatus.stdout.split('\n')) {
+      if (!line) continue;
+      const code = line[0];
+      if (code === 'D') filesDeleted += 1;
+      else if (code === 'A') filesAdded += 1;
+    }
+
+    // Parses lines like " 5 files changed, 10 insertions(+), 25 deletions(-)"
+    let linesAdded = 0;
+    let linesRemoved = 0;
+    const addMatch = shortstat.stdout.match(/(\d+)\s+insertion/);
+    const delMatch = shortstat.stdout.match(/(\d+)\s+deletion/);
+    if (addMatch) linesAdded = parseInt(addMatch[1], 10);
+    if (delMatch) linesRemoved = parseInt(delMatch[1], 10);
+
+    return { filesDeleted, filesAdded, linesAdded, linesRemoved };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Classify a staged diff as destructive vs. acceptable for auto-commit.
+ * Returns a reason string when destructive; `null` when safe.
+ *
+ * Destructive triggers:
+ *   - >= DESTRUCTIVE_FILE_DELETE_THRESHOLD files fully deleted, with zero
+ *     files added (the "worktree was emptied" pattern).
+ *   - line-level deletions >= DESTRUCTIVE_LINE_DELETE_THRESHOLD and
+ *     deletions dominate additions by at least DESTRUCTIVE_LINE_RATIO:1
+ *     (catches mass-deletion refactors where files were emptied but not
+ *     unlinked).
+ */
+function classifyDestructiveWip(stats: StagedDiffStats): string | null {
+  if (
+    stats.filesDeleted >= DESTRUCTIVE_FILE_DELETE_THRESHOLD &&
+    stats.filesAdded === 0
+  ) {
+    return `auto-commit would delete ${stats.filesDeleted} tracked files — review before merging`;
+  }
+  if (
+    stats.linesRemoved >= DESTRUCTIVE_LINE_DELETE_THRESHOLD &&
+    stats.linesRemoved > DESTRUCTIVE_LINE_RATIO * Math.max(stats.linesAdded, 1)
+  ) {
+    return `auto-commit would remove ${stats.linesRemoved} lines with almost no additions — review before merging`;
+  }
+  return null;
+}
+
 function slugify(input: string): string {
   return input
     .toLowerCase()
@@ -62,7 +139,7 @@ function slugify(input: string): string {
  * submodules and worktrees). Non-fatal: if the exclude file is unreachable,
  * just skips the update.
  */
-function ensureExcludeEntry(projectPath: string, entry: string): void {
+export function ensureExcludeEntry(projectPath: string, entry: string): void {
   const dotGit = path.join(projectPath, '.git');
   let gitDir: string;
   try {
@@ -255,10 +332,44 @@ export async function closeSessionWorktree(
     };
   }
 
-  // Otherwise, auto-commit any uncommitted changes
+  // Otherwise, auto-commit any uncommitted changes. Before committing, we
+  // inspect the staged diff to refuse obviously-destructive WIP (e.g., a
+  // worktree that was emptied by an errant cleanup script). The commit is
+  // gated on classifyDestructiveWip returning null.
   if (hasUncommittedChanges) {
     try {
       await runGit(worktreePath, ['add', '-A']);
+    } catch (err) {
+      console.warn('[worktree] auto-commit failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not auto-commit session changes',
+        worktreePath,
+      };
+    }
+
+    const stats = await readStagedDiffStats(worktreePath);
+    if (stats === null) {
+      // Fail closed: can't see what's staged → don't commit blind.
+      await tryGit(worktreePath, ['reset']);
+      return {
+        status: 'preserved',
+        reason: 'could not inspect staged diff before auto-commit',
+        worktreePath,
+      };
+    }
+
+    const destructiveReason = classifyDestructiveWip(stats);
+    if (destructiveReason) {
+      await tryGit(worktreePath, ['reset']);
+      return {
+        status: 'preserved',
+        reason: destructiveReason,
+        worktreePath,
+      };
+    }
+
+    try {
       await runGit(worktreePath, [
         'commit',
         '-m',
@@ -363,7 +474,14 @@ export async function closeSessionWorktree(
       };
     }
   } else {
-    // Base branch is not checked out at the project root — safe to update the ref directly
+    // Base branch is not checked out at the project root — we can update
+    // the ref directly, but guard against two races that the naive
+    // `update-ref <ref> <new>` form would silently ignore:
+    //   1. `sessionHead` is not a descendant of the current base tip
+    //      (would overwrite base history — effectively a force push).
+    //   2. Another process advanced the base tip between our read and our
+    //      write. The four-arg `update-ref <ref> <new> <old>` form makes
+    //      the write a compare-and-swap that git rejects on mismatch.
     let sessionHead: string;
     try {
       const { stdout } = await runGit(worktreePath, ['rev-parse', 'HEAD']);
@@ -376,17 +494,43 @@ export async function closeSessionWorktree(
         worktreePath,
       };
     }
+
+    let baseTipBefore: string;
+    try {
+      const { stdout } = await runGit(projectPath, ['rev-parse', `refs/heads/${baseBranch}`]);
+      baseTipBefore = stdout.trim();
+    } catch (err) {
+      console.warn('[worktree] rev-parse base tip failed:', err);
+      return {
+        status: 'preserved',
+        reason: 'could not read base branch tip',
+        worktreePath,
+      };
+    }
+
+    const ancestryCheck = await tryGit(projectPath, [
+      'merge-base', '--is-ancestor', baseTipBefore, sessionHead,
+    ]);
+    if (ancestryCheck === null) {
+      return {
+        status: 'preserved',
+        reason: `session HEAD is not a descendant of ${baseBranch} — would overwrite base history`,
+        worktreePath,
+      };
+    }
+
     try {
       await runGit(projectPath, [
         'update-ref',
         `refs/heads/${baseBranch}`,
         sessionHead,
+        baseTipBefore,
       ]);
     } catch (err) {
       console.warn('[worktree] update-ref failed:', err);
       return {
         status: 'preserved',
-        reason: 'could not advance base branch ref',
+        reason: `${baseBranch} advanced concurrently — rerun close manually`,
         worktreePath,
       };
     }

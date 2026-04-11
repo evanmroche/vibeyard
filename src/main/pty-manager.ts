@@ -5,6 +5,7 @@ import * as path from 'path';
 import type { ProviderId } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { registerSession } from './hook-status';
+import { buildWorktreeEnv, type WorktreeContext } from './worktree-guardrail/env';
 
 interface PtyInstance {
   process: pty.IPty;
@@ -88,7 +89,8 @@ export function spawnPty(
   providerId: ProviderId,
   initialPrompt: string | undefined,
   onData: (data: string) => void,
-  onExit: (exitCode: number, signal?: number) => void
+  onExit: (exitCode: number, signal?: number) => void,
+  worktreeContext?: WorktreeContext
 ): void {
   if (ptys.has(sessionId)) {
     // Silence the old PTY's exit event so it doesn't remove the new session
@@ -99,7 +101,11 @@ export function spawnPty(
   registerSession(sessionId);
 
   const provider = getProvider(providerId);
-  const env = provider.buildEnv(sessionId, { ...process.env } as Record<string, string>);
+  const baseEnv: Record<string, string> = { ...process.env } as Record<string, string>;
+  if (worktreeContext) {
+    Object.assign(baseEnv, buildWorktreeEnv(worktreeContext));
+  }
+  const env = provider.buildEnv(sessionId, baseEnv);
   const args = provider.buildArgs({ cliSessionId, isResume, extraArgs, initialPrompt, cwd });
   const shell = provider.resolveBinaryPath();
 

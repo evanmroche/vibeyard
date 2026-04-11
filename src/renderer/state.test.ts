@@ -22,7 +22,7 @@ vi.mock('./session-context.js', () => ({
   restoreContext: vi.fn(),
 }));
 
-import { appState, _resetForTesting } from './state';
+import { appState, _resetForTesting, MAX_SESSION_NAME_LENGTH } from './state';
 import { getCost, restoreCost } from './session-cost.js';
 import { restoreContext } from './session-context.js';
 import {
@@ -30,6 +30,7 @@ import {
   mockSave,
   resetUuidCounter,
   addProject,
+  addProjectWithSessions,
 } from './state.test-helpers';
 
 const mockGetCost = vi.mocked(getCost);

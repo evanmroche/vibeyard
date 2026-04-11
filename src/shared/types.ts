@@ -259,6 +259,13 @@ export interface Preferences {
   autoTitleEnabled: boolean;
   worktreePerSession?: boolean;
   /**
+   * When true (default), a Claude Code session running inside a Vibeyard
+   * worktree gets a PreToolUse hook installed that blocks self-destructive
+   * git operations and asks before any change to the base branch. Only
+   * meaningful when `worktreePerSession` is also on.
+   */
+  worktreeGuardrail?: boolean;
+  /**
    * When true (default), a preserved worktree is auto-removed from the
    * topbar the moment its underlying merge actually succeeds. Turn off to
    * keep an audit trail: resolved records stay in a muted "Resolved ✓"

@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron';
 import type { CliProviderMeta, ProviderConfig, SettingsValidationResult } from '../../shared/types';
+import type { WorktreeContext } from '../worktree-guardrail/env';
 
 export interface CliProvider {
   readonly meta: CliProviderMeta;
@@ -25,4 +26,14 @@ export interface CliProvider {
    * Optional — providers that don't tie session storage to cwd omit it.
    */
   relocateSessionFiles?(fromCwd: string, toCwd: string): void;
+
+  /**
+   * Write provider-specific safety hooks into a freshly-created Vibeyard
+   * worktree. Currently used to register a PreToolUse hook that guards
+   * against self-destructive git operations and changes to the base branch.
+   *
+   * Optional — providers that don't support per-session hook configuration
+   * omit it.
+   */
+  installWorktreeGuardrails?(opts: WorktreeContext): void;
 }

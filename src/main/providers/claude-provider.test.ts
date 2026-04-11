@@ -11,6 +11,11 @@ vi.mock('fs', () => ({
   copyFileSync: vi.fn(),
   unlinkSync: vi.fn(),
   rmdirSync: vi.fn(),
+  writeFileSync: vi.fn(),
+}));
+
+vi.mock('../worktree-manager', () => ({
+  ensureExcludeEntry: vi.fn(),
 }));
 
 vi.mock('os', () => ({
@@ -334,6 +339,54 @@ describe('relocateSessionFiles', () => {
     mockExistsSync.mockImplementation((p) => p === fromDir);
     mockReaddirSync.mockImplementationOnce(() => { throw new Error('EACCES'); });
     expect(() => provider.relocateSessionFiles(fromCwd, toCwd)).not.toThrow();
+  });
+});
+
+describe('installWorktreeGuardrails', () => {
+  const opts = {
+    worktreePath: '/proj/.vibeyard-worktrees/abc123',
+    worktreeBranch: 'vibeyard/abc12345-x',
+    baseBranch: 'main',
+    projectPath: '/proj',
+  };
+
+  const mockMkdirSync = vi.mocked(fs.mkdirSync);
+  const mockWriteFileSync = vi.mocked(fs.writeFileSync);
+
+  it('creates the .claude dir inside the worktree', () => {
+    provider.installWorktreeGuardrails(opts);
+    expect(mockMkdirSync).toHaveBeenCalledWith(
+      path.join(opts.worktreePath, '.claude'),
+      { recursive: true },
+    );
+  });
+
+  it('writes settings.local.json with a PreToolUse Bash hook', () => {
+    provider.installWorktreeGuardrails(opts);
+    expect(mockWriteFileSync).toHaveBeenCalledTimes(1);
+    const [filePath, contents] = mockWriteFileSync.mock.calls[0] as [string, string, unknown];
+    expect(filePath).toBe(path.join(opts.worktreePath, '.claude', 'settings.local.json'));
+    const parsed = JSON.parse(contents);
+    expect(parsed.hooks.PreToolUse).toHaveLength(1);
+    expect(parsed.hooks.PreToolUse[0].matcher).toBe('Bash');
+    expect(parsed.hooks.PreToolUse[0].hooks[0].type).toBe('command');
+    expect(parsed.hooks.PreToolUse[0].hooks[0].command).toMatch(/^node .+worktree-guardrail[\/\\]hook\.js$/);
+  });
+
+  it('adds the settings file to the worktree git exclude list', async () => {
+    const { ensureExcludeEntry } = await import('../worktree-manager');
+    const mockEnsureExclude = vi.mocked(ensureExcludeEntry);
+    mockEnsureExclude.mockClear();
+    provider.installWorktreeGuardrails(opts);
+    expect(mockEnsureExclude).toHaveBeenCalledWith(opts.worktreePath, '.claude/settings.local.json');
+  });
+
+  it('swallows filesystem errors without throwing', () => {
+    mockWriteFileSync.mockImplementationOnce(() => { throw new Error('EACCES'); });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(() => provider.installWorktreeGuardrails(opts)).not.toThrow();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 });
 
