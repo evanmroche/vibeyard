@@ -56,6 +56,9 @@ export interface VibeyardApi {
     commit(path: string, message: string): Promise<{ hash: string }>;
     generateCommitMessage(path: string, requestId: string): Promise<{ message: string }>;
     cancelGenerateCommitMessage(requestId: string): Promise<void>;
+    listBranches(path: string): Promise<Array<{ name: string; current: boolean }>>;
+    checkoutBranch(path: string, branch: string): Promise<void>;
+    createBranch(path: string, branch: string): Promise<void>;
     watchProject(path: string): void;
     onChanged(callback: () => void): () => void;
   };

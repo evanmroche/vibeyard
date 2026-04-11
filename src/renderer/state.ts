@@ -23,6 +23,7 @@ import {
   addSessionImpl,
   addPlanSessionImpl,
   addConflictFixSessionImpl,
+  addAdoptedWorktreeSessionImpl,
   addDiffViewerSessionImpl,
   addRemoteSessionImpl,
   addBrowserTabSessionImpl,
@@ -31,6 +32,7 @@ import {
   reopenClosedTabImpl,
   resumeFromHistoryImpl,
 } from './state/sessions.js';
+import type { AdoptedWorktreeInput } from './state/sessions.js';
 import {
   removeSessionImpl,
   removeAllSessionsImpl,
@@ -402,6 +404,10 @@ class AppState {
 
   addConflictFixSession(record: PreservedWorktreeRecord): SessionRecord | undefined {
     return addConflictFixSessionImpl(this, record);
+  }
+
+  addAdoptedWorktreeSession(input: AdoptedWorktreeInput): SessionRecord | undefined {
+    return addAdoptedWorktreeSessionImpl(this, input);
   }
 
   addDiffViewerSession(projectId: string, filePath: string, area: string, worktreePath?: string): SessionRecord | undefined {

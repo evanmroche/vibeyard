@@ -1,8 +1,8 @@
 import { appState, MAX_SESSION_NAME_LENGTH, type ProjectRecord, type SessionRecord } from '../state.js';
-import type { ProviderId } from '../../shared/types.js';
+import type { ProviderId, GitWorktree } from '../../shared/types.js';
 import { showModal, closeModal, setModalError, FieldDef } from './modal.js';
 import { onChange as onStatusChange, getStatus, type SessionStatus } from '../session-activity.js';
-import { onChange as onGitStatusChange, getGitStatus, getActiveGitPath, refreshGitStatus } from '../git-status.js';
+import { onChange as onGitStatusChange, getGitStatus, getActiveGitPath, refreshGitStatus, type GitStatus } from '../git-status.js';
 
 import { isUnread, onChange as onUnreadChange } from '../session-unread.js';
 import { showHelpDialog } from './help-dialog.js';
@@ -727,7 +727,27 @@ async function showBranchContextMenu(e: MouseEvent): Promise<void> {
   activeContextMenu = menu;
 
   try {
-    const branches = await window.vibeyard.git.listBranches(gitPath);
+    // Fetch branches + worktrees in parallel. Worktrees are queried against
+    // the project root so the map includes sibling worktrees regardless of
+    // which one is currently active.
+    const [branches, worktrees] = await Promise.all([
+      window.vibeyard.git.listBranches(gitPath),
+      window.vibeyard.git.getWorktrees(project.path),
+    ]);
+
+    // branch-name → worktree for non-bare worktrees with a branch ref.
+    const worktreeByBranch = new Map<string, GitWorktree>();
+    for (const wt of worktrees) {
+      if (wt.branch && !wt.isBare) worktreeByBranch.set(wt.branch, wt);
+    }
+
+    // The main worktree (project root) tells us which branch to use as the
+    // base when adopting a sibling worktree into a new session. Falls back to
+    // the cached git status (may be a worktree's branch) or 'main'.
+    const baseBranchHint =
+      worktrees.find(w => w.path === project.path)?.branch
+      ?? getGitStatus(project.id)?.branch
+      ?? 'main';
 
     // Menu was dismissed during loading
     if (activeContextMenu !== menu) return;
@@ -772,7 +792,9 @@ async function showBranchContextMenu(e: MouseEvent): Promise<void> {
         item.className = 'tab-context-menu-item'
           + (branch.current ? ' active' : '')
           + (i === activeIndex ? ' keyboard-active' : '');
-        item.textContent = (branch.current ? '\u2713 ' : '  ') + branch.name;
+        const prefix = branch.current ? '\u2713 ' : '  ';
+        const suffix = worktreeByBranch.has(branch.name) ? ' \u2387' : '';
+        item.textContent = prefix + branch.name + suffix;
 
         item.addEventListener('mouseenter', () => {
           activeIndex = i;
@@ -782,7 +804,7 @@ async function showBranchContextMenu(e: MouseEvent): Promise<void> {
         if (!branch.current) {
           item.addEventListener('click', () => {
             hideTabContextMenu();
-            switchBranch(gitPath, branch.name);
+            switchBranch(project, branch.name, worktreeByBranch, baseBranchHint);
           });
         }
         itemElements.push(item);
@@ -826,7 +848,7 @@ async function showBranchContextMenu(e: MouseEvent): Promise<void> {
             const selected = filteredBranches[activeIndex];
             if (!selected.current) {
               hideTabContextMenu();
-              switchBranch(gitPath, selected.name);
+              switchBranch(project, selected.name, worktreeByBranch, baseBranchHint);
             }
           }
           break;
@@ -869,17 +891,82 @@ async function showBranchContextMenu(e: MouseEvent): Promise<void> {
   }
 }
 
-async function switchBranch(gitPath: string, branchName: string): Promise<void> {
-  const project = appState.activeProject;
-  const freshStatus = project ? getGitStatus(project.id) : null;
-  const dirty = freshStatus ? freshStatus.staged + freshStatus.modified + freshStatus.conflicted : 0;
-  if (dirty > 0) {
-    const confirmed = confirm(`You have uncommitted changes. Switch to "${branchName}" anyway?`);
-    if (!confirmed) return;
+/**
+ * Humanize a vibeyard auto-generated branch name like `vibeyard/a1b2c3d4-my-slug`
+ * into `my-slug` for display. Non-vibeyard branches pass through unchanged.
+ */
+export function displayNameForBranch(branchName: string): string {
+  const stripped = branchName.replace(/^vibeyard\/[0-9a-f]+-?/i, '');
+  return stripped || branchName;
+}
+
+export type BranchSwitchAction =
+  | { kind: 'focus-session'; sessionId: string }
+  | { kind: 'adopt-worktree'; worktreePath: string; branchName: string }
+  | { kind: 'checkout'; branchName: string };
+
+/**
+ * Pure decision tree for the topbar branch picker. Returns what should
+ * happen when the user selects `branchName` given the current project and
+ * the worktree map built from `git worktree list`. Exported for unit tests.
+ *
+ * Cases:
+ *   focus-session  — worktree exists AND a live session owns it
+ *   adopt-worktree — worktree exists on disk but no live session claims it
+ *   checkout       — no worktree owns the branch; plain `git checkout` path
+ */
+export function decideBranchSwitchAction(
+  project: Pick<ProjectRecord, 'sessions'>,
+  branchName: string,
+  worktreeByBranch: Map<string, GitWorktree>,
+): BranchSwitchAction {
+  const wt = worktreeByBranch.get(branchName);
+  if (wt) {
+    const existing = project.sessions.find(
+      s => s.worktreePath === wt.path || s.worktreeBranch === branchName,
+    );
+    if (existing) return { kind: 'focus-session', sessionId: existing.id };
+    return { kind: 'adopt-worktree', worktreePath: wt.path, branchName };
+  }
+  return { kind: 'checkout', branchName };
+}
+
+async function switchBranch(
+  project: ProjectRecord,
+  branchName: string,
+  worktreeByBranch: Map<string, GitWorktree>,
+  baseBranchHint: string,
+): Promise<void> {
+  const action = decideBranchSwitchAction(project, branchName, worktreeByBranch);
+
+  if (action.kind === 'focus-session') {
+    appState.setActiveSession(project.id, action.sessionId);
+    return;
   }
 
+  if (action.kind === 'adopt-worktree') {
+    appState.addAdoptedWorktreeSession({
+      projectId: project.id,
+      worktreePath: action.worktreePath,
+      branchName: action.branchName,
+      baseBranch: baseBranchHint,
+      displayName: displayNameForBranch(action.branchName),
+    });
+    return;
+  }
+
+  // Plain checkout runs at the project root, NOT the active worktree — which
+  // may itself be a sibling vibeyard worktree that would refuse the checkout.
   try {
-    await window.vibeyard.git.checkoutBranch(gitPath, branchName);
+    const rootStatus = (await window.vibeyard.git.getStatus(project.path)) as GitStatus | null;
+    const dirty = rootStatus
+      ? rootStatus.staged + rootStatus.modified + rootStatus.conflicted
+      : 0;
+    if (dirty > 0) {
+      const confirmed = confirm(`You have uncommitted changes in the project root. Switch to "${branchName}" anyway?`);
+      if (!confirmed) return;
+    }
+    await window.vibeyard.git.checkoutBranch(project.path, branchName);
     refreshGitStatus();
   } catch (err) {
     alert(`Failed to switch branch: ${err instanceof Error ? err.message : err}`);

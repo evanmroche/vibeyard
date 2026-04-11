@@ -271,6 +271,49 @@ describe('clearSessionWorktree', () => {
   });
 });
 
+describe('addAdoptedWorktreeSession', () => {
+  it('creates a session pre-populated with the adopted worktree fields and emits session-added', () => {
+    const project = addProject();
+    const addedCb = vi.fn();
+    appState.on('session-added', addedCb);
+    mockSave.mockClear();
+
+    const session = appState.addAdoptedWorktreeSession({
+      projectId: project.id,
+      worktreePath: '/proj/.vibeyard-worktrees/abc',
+      branchName: 'vibeyard/abc12345-feature',
+      baseBranch: 'main',
+      displayName: 'feature',
+    });
+
+    expect(session).toBeDefined();
+    expect(session!.worktreePath).toBe('/proj/.vibeyard-worktrees/abc');
+    expect(session!.worktreeBranch).toBe('vibeyard/abc12345-feature');
+    expect(session!.worktreeBaseBranch).toBe('main');
+    expect(session!.name).toBe('feature');
+    expect(session!.cliSessionId).toBeNull();
+
+    // Session was appended to the project and marked active
+    const p = appState.projects.find(p => p.id === project.id)!;
+    expect(p.sessions.some(s => s.id === session!.id)).toBe(true);
+    expect(p.activeSessionId).toBe(session!.id);
+
+    expect(addedCb).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalled();
+  });
+
+  it('returns undefined when the project does not exist', () => {
+    const session = appState.addAdoptedWorktreeSession({
+      projectId: 'ghost',
+      worktreePath: '/proj/.vibeyard-worktrees/abc',
+      branchName: 'vibeyard/abc-feature',
+      baseBranch: 'main',
+      displayName: 'feature',
+    });
+    expect(session).toBeUndefined();
+  });
+});
+
 describe('removeRecentlyClosedTab', () => {
   it('removes a snapshot by its original session id', () => {
     const project = addProject();

@@ -56,30 +56,74 @@ export function addSessionImpl(
 }
 
 /**
- * Adopts an existing preserved worktree by pre-setting worktreePath/Branch on
- * the session record before commit. This is load-bearing: split-layout.ts
- * reads session.worktreePath synchronously to skip the auto-create-worktree
- * branch in its `session-added` handler.
+ * Shared builder for session factories that adopt an existing on-disk
+ * worktree. Pre-sets `worktreePath`/`worktreeBranch`/`worktreeBaseBranch` on
+ * the record before commit, which is load-bearing: `split-layout.ts` reads
+ * `session.worktreePath` synchronously in its `session-added` handler and
+ * skips the `worktree:create` IPC when it's set.
  */
-export function addConflictFixSessionImpl(
+function createWorktreeBackedSession(
   ctx: StateContext,
-  record: PreservedWorktreeRecord,
+  input: {
+    projectId: string;
+    name: string;
+    worktreePath: string;
+    branchName: string;
+    baseBranch: string;
+    providerId?: ProviderId;
+  },
 ): SessionRecord | undefined {
-  const project = ctx.state.projects.find((p) => p.id === record.projectId);
+  const project = ctx.state.projects.find((p) => p.id === input.projectId);
   if (!project) return undefined;
 
   const session: SessionRecord = {
     id: crypto.randomUUID(),
-    name: `Fix: ${record.sessionName}`,
-    providerId: ctx.state.preferences.defaultProvider ?? 'claude',
+    name: input.name,
+    providerId: input.providerId ?? ctx.state.preferences.defaultProvider ?? 'claude',
     cliSessionId: null,
     createdAt: new Date().toISOString(),
-    worktreePath: record.worktreePath,
-    worktreeBranch: record.branchName,
-    worktreeBaseBranch: record.baseBranch,
+    worktreePath: input.worktreePath,
+    worktreeBranch: input.branchName,
+    worktreeBaseBranch: input.baseBranch,
   };
   commitNewSession(ctx, project, session, true);
   return session;
+}
+
+export function addConflictFixSessionImpl(
+  ctx: StateContext,
+  record: PreservedWorktreeRecord,
+): SessionRecord | undefined {
+  return createWorktreeBackedSession(ctx, {
+    projectId: record.projectId,
+    name: `Fix: ${record.sessionName}`,
+    worktreePath: record.worktreePath,
+    branchName: record.branchName,
+    baseBranch: record.baseBranch,
+  });
+}
+
+export interface AdoptedWorktreeInput {
+  projectId: string;
+  worktreePath: string;
+  branchName: string;
+  baseBranch: string;
+  displayName: string;
+  providerId?: ProviderId;
+}
+
+export function addAdoptedWorktreeSessionImpl(
+  ctx: StateContext,
+  input: AdoptedWorktreeInput,
+): SessionRecord | undefined {
+  return createWorktreeBackedSession(ctx, {
+    projectId: input.projectId,
+    name: input.displayName,
+    worktreePath: input.worktreePath,
+    branchName: input.branchName,
+    baseBranch: input.baseBranch,
+    providerId: input.providerId,
+  });
 }
 
 export function addPlanSessionImpl(ctx: StateContext, projectId: string, name: string): SessionRecord | undefined {
