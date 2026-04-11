@@ -43,8 +43,8 @@
     "start": "npm run build && electron .",
     "dev": "npm run build && electron .",
     "postinstall": "node -e \"try{require('electron-builder/package.json');require('child_process').execSync('electron-builder install-app-deps',{stdio:'inherit'})}catch{}\"",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder",
+    "pack": "node scripts/check-packaging-env.js && npm run build && electron-builder --dir",
+    "dist": "node scripts/check-packaging-env.js && npm run build && electron-builder",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
