@@ -24,6 +24,7 @@ vi.mock('os', () => ({
 
 vi.mock('child_process', () => ({
   execSync: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 vi.mock('../pty-manager', () => ({
@@ -42,11 +43,12 @@ vi.mock('../claude-cli', () => ({
 }));
 
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { execSync, execFile } from 'child_process';
 import { ClaudeProvider, _resetCachedPath } from './claude-provider';
 
 const mockExistsSync = vi.mocked(fs.existsSync);
 const mockExecSync = vi.mocked(execSync);
+const mockExecFile = vi.mocked(execFile);
 
 let provider: ClaudeProvider;
 
@@ -403,5 +405,78 @@ describe('parseCostFromOutput', () => {
   it('handles multiple cost values and picks last one', () => {
     const result = provider.parseCostFromOutput('Cost: $0.50 then $1.75 then $3.20');
     expect(result).toEqual({ totalCostUsd: 3.20 });
+  });
+});
+
+describe('runHeadlessQuery', () => {
+  beforeEach(() => {
+    // Pretend claude is on PATH for binary resolution.
+    mockExistsSync.mockReturnValue(true);
+  });
+
+  it('spawns claude -p with the prompt and returns trimmed stdout', async () => {
+    mockExecFile.mockImplementation(((
+      _bin: string,
+      _args: readonly string[],
+      _opts: unknown,
+      cb: (err: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      cb(null, '  My synthesized title  \n', '');
+      return {} as unknown as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+
+    const result = await provider.runHeadlessQuery('summarize this', '/some/worktree');
+    expect(result).toBe('My synthesized title');
+    expect(mockExecFile).toHaveBeenCalledTimes(1);
+    const call = mockExecFile.mock.calls[0];
+    expect(call[1]).toEqual(['-p', 'summarize this']);
+    // execFile options are the third arg.
+    expect((call[2] as { cwd: string }).cwd).toBe('/some/worktree');
+  });
+
+  it('returns null when execFile yields an error', async () => {
+    mockExecFile.mockImplementation(((
+      _bin: string,
+      _args: readonly string[],
+      _opts: unknown,
+      cb: (err: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      cb(new Error('boom'), '', '');
+      return {} as unknown as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+
+    const result = await provider.runHeadlessQuery('prompt', '/cwd');
+    expect(result).toBeNull();
+  });
+
+  it('returns null when stdout is empty', async () => {
+    mockExecFile.mockImplementation(((
+      _bin: string,
+      _args: readonly string[],
+      _opts: unknown,
+      cb: (err: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      cb(null, '   \n  ', '');
+      return {} as unknown as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+
+    const result = await provider.runHeadlessQuery('prompt', '/cwd');
+    expect(result).toBeNull();
+  });
+
+  it('honors the requested timeoutMs', async () => {
+    mockExecFile.mockImplementation(((
+      _bin: string,
+      _args: readonly string[],
+      _opts: unknown,
+      cb: (err: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      cb(null, 'title', '');
+      return {} as unknown as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+
+    await provider.runHeadlessQuery('p', '/cwd', { timeoutMs: 5000 });
+    const opts = mockExecFile.mock.calls[0][2] as { timeout: number };
+    expect(opts.timeout).toBe(5000);
   });
 });

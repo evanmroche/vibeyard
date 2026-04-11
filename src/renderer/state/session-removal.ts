@@ -307,7 +307,15 @@ export function renameSessionImpl(
   const session = project.sessions.find((s) => s.id === sessionId);
   if (!session) return;
   session.name = name.slice(0, MAX_SESSION_NAME_LENGTH);
-  if (userRenamed) session.userRenamed = true;
+  if (userRenamed) {
+    session.userRenamed = true;
+    // A manual rename wipes any auto-generated name and permanently
+    // opts this session out of future regenerations. The user's intent
+    // always wins over the provider's guess.
+    delete session.derivedName;
+    delete session.derivedNameUpdatedAt;
+    session.derivedNameLocked = true;
+  }
   // Keep history entry in sync if this session was resumed from history
   if (session.cliSessionId && project.sessionHistory) {
     const historyEntry = project.sessionHistory.find((a) => a.cliSessionId === session.cliSessionId);
@@ -316,6 +324,29 @@ export function renameSessionImpl(
       ctx.emit('history-changed', project.id);
     }
   }
+  ctx.persist();
+  ctx.emit('session-changed');
+}
+
+/**
+ * Apply an auto-generated display name to a session, returning without
+ * changes if the session is already locked (user renamed it) or the new
+ * name is identical to the current one. Called from the IPC handler that
+ * listens on `session:derivedNameChanged`.
+ */
+export function applyDerivedNameImpl(
+  ctx: StateContext,
+  sessionId: string,
+  derivedName: string,
+  updatedAt: string,
+): void {
+  const trimmed = derivedName.trim().slice(0, MAX_SESSION_NAME_LENGTH);
+  if (!trimmed) return;
+  const session = findSessionByIdImpl(ctx, sessionId);
+  if (!session || session.derivedNameLocked) return;
+  if (session.derivedName === trimmed && session.derivedNameUpdatedAt === updatedAt) return;
+  session.derivedName = trimmed;
+  session.derivedNameUpdatedAt = updatedAt;
   ctx.persist();
   ctx.emit('session-changed');
 }

@@ -99,6 +99,30 @@ function classifyDestructiveWip(stats: StagedDiffStats): string | null {
   return null;
 }
 
+/**
+ * Parse `git status --porcelain` output into a set of dirty paths. Handles
+ * the rename form `R  old -> new` by adding both sides — a fast-forward
+ * merge touches both paths when it swaps trees, so both count as "dirty"
+ * for the overlap check below. Non-rename lines contribute their single
+ * path. Empty lines are ignored.
+ */
+function parseDirtyPaths(porcelain: string): Set<string> {
+  const paths = new Set<string>();
+  for (const line of porcelain.split('\n')) {
+    if (line.length < 4) continue;
+    const payload = line.slice(3);
+    const arrowIdx = payload.indexOf(' -> ');
+    if (arrowIdx >= 0) {
+      paths.add(payload.slice(0, arrowIdx).trim());
+      paths.add(payload.slice(arrowIdx + 4).trim());
+    } else {
+      paths.add(payload.trim());
+    }
+  }
+  paths.delete('');
+  return paths;
+}
+
 function slugify(input: string): string {
   return input
     .toLowerCase()
@@ -467,16 +491,15 @@ export async function closeSessionWorktree(
   }
 
   if (projectHead === baseBranch) {
-    // Base branch is checked out at the project root — need clean working tree to ff-merge
+    // Base branch is checked out at the project root. `git merge --ff-only`
+    // is safe as long as the merge doesn't need to update any file that is
+    // currently dirty (or blocked by an untracked file) at the project root.
+    // Compute the overlap between the project-root dirty set and the files
+    // the merge would actually touch; only preserve when they intersect.
+    let dirtyPaths: Set<string>;
     try {
       const { stdout } = await runGit(projectPath, ['status', '--porcelain']);
-      if (stdout.trim().length > 0) {
-        return {
-          status: 'preserved',
-          reason: 'project root has uncommitted changes — resolve and rerun manually',
-          worktreePath,
-        };
-      }
+      dirtyPaths = parseDirtyPaths(stdout);
     } catch (err) {
       console.warn('[worktree] project root status check failed:', err);
       return {
@@ -485,6 +508,49 @@ export async function closeSessionWorktree(
         worktreePath,
       };
     }
+
+    if (dirtyPaths.size > 0) {
+      // Step 4 already merged baseBranch into the session branch inside the
+      // worktree, so `diff baseBranch..branchName` (run from the worktree)
+      // is exactly the set of paths a ff-merge would rewrite at the project
+      // root. `--no-renames` gives both sides of any rename, matching how
+      // read-tree touches both paths during a tree swap.
+      let mergePaths: Set<string>;
+      try {
+        const { stdout } = await runGit(worktreePath, [
+          'diff',
+          '--name-only',
+          '--no-renames',
+          `${baseBranch}..${branchName}`,
+        ]);
+        mergePaths = new Set(
+          stdout.split('\n').map(p => p.trim()).filter(p => p.length > 0),
+        );
+      } catch (err) {
+        console.warn('[worktree] diff for overlap check failed:', err);
+        return {
+          status: 'preserved',
+          reason: 'could not compute merged file set for overlap check',
+          worktreePath,
+        };
+      }
+
+      const conflicts: string[] = [];
+      for (const p of dirtyPaths) {
+        if (mergePaths.has(p)) conflicts.push(p);
+      }
+
+      if (conflicts.length > 0) {
+        const shown = conflicts.slice(0, 3).join(', ');
+        const more = conflicts.length > 3 ? ` and ${conflicts.length - 3} more` : '';
+        return {
+          status: 'preserved',
+          reason: `project root has local changes to ${shown}${more} that conflict with this merge — commit or stash them and rerun`,
+          worktreePath,
+        };
+      }
+    }
+
     try {
       await runGit(projectPath, ['merge', '--ff-only', branchName]);
     } catch {
