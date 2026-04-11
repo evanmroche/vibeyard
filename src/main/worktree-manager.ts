@@ -4,7 +4,7 @@ import * as path from 'path';
 import type { ProviderId, WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 import { getProvider } from './providers/registry';
 import { getGitFiles } from './git-status';
-import { readDirSafe, fileExists } from './fs-utils';
+import { readDirSafe, fileExists, dirExists } from './fs-utils';
 
 export type { WorktreeCreateResult, WorktreeCloseResult, WorktreeRebaseResult } from '../shared/types';
 
@@ -179,6 +179,46 @@ export function ensureExcludeEntry(projectPath: string, entry: string): void {
 }
 
 /**
+ * Best-effort: symlink `node_modules` from the project root into the worktree
+ * so the session can immediately run `npm test` / `npm run build` without
+ * reinstalling deps. Creates an absolute symlink. Only runs when:
+ *   - source exists in the project root and is a directory
+ *   - destination does not already exist in the worktree
+ *   - the path is gitignored in the worktree (`git check-ignore -q`)
+ *
+ * The gitignore gate is defense-in-depth: if the user's project doesn't
+ * ignore node_modules we skip rather than risk the auto-merge step trying
+ * to stage the symlink. Cleanup is trivial: `git worktree remove --force`
+ * unlinks the symlink without following into the base dir.
+ *
+ * Footgun to be aware of: `rm -rf node_modules` (no trailing slash) only
+ * unlinks the symlink, but `rm -rf node_modules/` with a trailing slash
+ * would recurse into the base dir. The existing guardrail in
+ * `worktree-guardrail/rules.ts` already allows destructive rms targeting
+ * paths inside the worktree and we don't tighten that here.
+ */
+async function linkNodeModules(projectPath: string, worktreePath: string): Promise<void> {
+  const src = path.join(projectPath, 'node_modules');
+  const dest = path.join(worktreePath, 'node_modules');
+
+  if (!dirExists(src)) return;
+
+  // lstat (not stat) so an already-present dangling symlink still counts as
+  // "destination exists" — otherwise symlinkSync would throw EEXIST on the
+  // next attempt.
+  if (fs.lstatSync(dest, { throwIfNoEntry: false })) return;
+
+  const ignoreCheck = await tryGit(worktreePath, ['check-ignore', '-q', 'node_modules']);
+  if (ignoreCheck === null) return;
+
+  try {
+    fs.symlinkSync(src, dest, 'dir');
+  } catch (err) {
+    console.warn('[worktree] failed to symlink node_modules into worktree:', err);
+  }
+}
+
+/**
  * Best-effort copy of `.env*` files from the project root into the worktree.
  * Only copies top-level files named exactly `.env` or starting with `.env.`
  * (e.g. `.env.local`, `.env.development`). Uses COPYFILE_EXCL to atomically
@@ -212,6 +252,7 @@ export async function createSessionWorktree(
   projectPath: string,
   sessionId: string,
   sessionName: string,
+  options: { linkNodeModules?: boolean } = {},
 ): Promise<WorktreeCreateResult | null> {
   // 1. Verify git repo and determine base branch (fails on detached HEAD)
   let baseBranch: string;
@@ -248,6 +289,12 @@ export async function createSessionWorktree(
 
   // 6. Best-effort: copy .env* files so the worktree has environment variables
   copyEnvFiles(projectPath, worktreePath);
+
+  // 7. Best-effort: symlink node_modules so the session can immediately run
+  // commands without reinstalling deps. Gated on caller preference.
+  if (options.linkNodeModules !== false) {
+    await linkNodeModules(projectPath, worktreePath);
+  }
 
   return { worktreePath, branchName, baseBranch };
 }
