@@ -158,6 +158,65 @@ export function killPty(sessionId: string): void {
   }
 }
 
+export function getPtyPid(sessionId: string): number | null {
+  return ptys.get(sessionId)?.process.pid ?? null;
+}
+
+/**
+ * BFS walk of a process's descendant tree. Returns the root pid plus every
+ * descendant pid reachable through the parent→child chain, in BFS order so
+ * `pids[pids.length - 1]` is the deepest-reached process. Unix-only; on
+ * Windows resolves to `[rootPid]`.
+ *
+ * Uses a single `ps -axo pid=,ppid=` invocation — one fork per call instead
+ * of the recursive `pgrep -P` fanout this used to do.
+ */
+export function collectDescendantPids(rootPid: number): Promise<number[]> {
+  if (process.platform === 'win32') return Promise.resolve([rootPid]);
+
+  return new Promise((resolve) => {
+    execFile(
+      'ps',
+      ['-axo', 'pid=,ppid='],
+      { timeout: 2000, maxBuffer: 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve([rootPid]);
+          return;
+        }
+
+        const childrenByParent = new Map<number, number[]>();
+        for (const line of stdout.split('\n')) {
+          const parts = line.trim().split(/\s+/);
+          if (parts.length < 2) continue;
+          const pid = parseInt(parts[0]!, 10);
+          const ppid = parseInt(parts[1]!, 10);
+          if (!Number.isFinite(pid) || !Number.isFinite(ppid)) continue;
+          const bucket = childrenByParent.get(ppid);
+          if (bucket) bucket.push(pid);
+          else childrenByParent.set(ppid, [pid]);
+        }
+
+        const collected: number[] = [rootPid];
+        const seen = new Set<number>([rootPid]);
+        const queue: number[] = [rootPid];
+        while (queue.length > 0) {
+          const parent = queue.shift()!;
+          const children = childrenByParent.get(parent);
+          if (!children) continue;
+          for (const child of children) {
+            if (seen.has(child)) continue;
+            seen.add(child);
+            collected.push(child);
+            queue.push(child);
+          }
+        }
+        resolve(collected);
+      }
+    );
+  });
+}
+
 export function spawnShellPty(
   sessionId: string,
   cwd: string,
@@ -201,69 +260,31 @@ export function killAllPtys(): void {
 
 /**
  * Get the current working directory of a PTY's deepest child process.
- * Uses pgrep/lsof on Unix. Not supported on Windows (returns null).
+ * Unix-only (Windows returns null — no reliable API for child-process cwd).
  */
-export function getPtyCwd(sessionId: string): Promise<string | null> {
+export async function getPtyCwd(sessionId: string): Promise<string | null> {
   const instance = ptys.get(sessionId);
-  if (!instance) return Promise.resolve(null);
+  if (!instance) return null;
+  if (process.platform === 'win32') return null;
 
-  const pid = instance.process.pid;
-
-  if (process.platform === 'win32') {
-    return getPtyCwdWindows(pid);
-  }
+  const pids = await collectDescendantPids(instance.process.pid);
+  const deepestPid = pids[pids.length - 1]!;
 
   return new Promise((resolve) => {
-    // Find deepest child process recursively
-    findDeepestChild(pid, (deepestPid) => {
-      // Read cwd of the deepest process via lsof
-      execFile(
-        'lsof',
-        ['-a', '-d', 'cwd', '-Fn', '-p', String(deepestPid)],
-        { timeout: 3000 },
-        (err, stdout) => {
-          if (err) {
-            resolve(null);
+    execFile(
+      'lsof',
+      ['-a', '-d', 'cwd', '-Fn', '-p', String(deepestPid)],
+      { timeout: 3000 },
+      (err, stdout) => {
+        if (err) { resolve(null); return; }
+        for (const line of stdout.split('\n')) {
+          if (line.startsWith('n') && line.length > 1) {
+            resolve(line.slice(1));
             return;
           }
-          // Parse lsof output: lines starting with 'n' contain the path
-          for (const line of stdout.split('\n')) {
-            if (line.startsWith('n') && line.length > 1) {
-              resolve(line.slice(1));
-              return;
-            }
-          }
-          resolve(null);
         }
-      );
-    });
+        resolve(null);
+      }
+    );
   });
-}
-
-function getPtyCwdWindows(_pid: number): Promise<string | null> {
-  // Windows does not expose process cwd reliably via standard APIs.
-  // This is a best-effort no-op — cwd tracking is not supported on Windows.
-  return Promise.resolve(null);
-}
-
-function findDeepestChild(pid: number, callback: (deepestPid: number) => void): void {
-  execFile(
-    'pgrep',
-    ['-P', String(pid)],
-    { timeout: 3000 },
-    (err, stdout) => {
-      if (err || !stdout.trim()) {
-        // No children — this is the deepest
-        callback(pid);
-        return;
-      }
-      const children = stdout.trim().split('\n').map(s => parseInt(s, 10)).filter(n => !isNaN(n));
-      if (children.length === 0) {
-        callback(pid);
-        return;
-      }
-      // Recurse into the last child (most recent)
-      findDeepestChild(children[children.length - 1], callback);
-    }
-  );
 }

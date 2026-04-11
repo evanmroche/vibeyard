@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { execSync } from 'child_process';
-import { spawnPty, spawnShellPty, writePty, resizePty, killPty, isSilencedExit, getPtyCwd } from './pty-manager';
+import { spawnPty, spawnShellPty, writePty, resizePty, killPty, isSilencedExit, getPtyCwd, getPtyPid } from './pty-manager';
 import { addMcpServer, removeMcpServer } from './claude-cli';
 import type { McpServerConfig } from './claude-cli';
 import { loadState, saveState, findSessionWorktreeContext, PersistedState } from './store';
@@ -32,6 +32,10 @@ import {
   feedSessionOutput as feedDevServerDetector,
   clearSession as clearDevServerDetectorSession,
 } from './dev-server-detector';
+import {
+  startWatching as startDevServerPortWatcher,
+  stopWatching as stopDevServerPortWatcher,
+} from './dev-server-port-watcher';
 import { acquirePort, releasePort } from './session-port-allocator';
 import {
   startForSession as startSummaryWatcher,
@@ -41,6 +45,13 @@ import {
 import { summarizeWorktree } from './worktree-summary';
 import { isSuperYoloEnabled, setSuperYoloEnabled } from './super-yolo-cache';
 export { isSuperYoloEnabled };
+
+/**
+ * On Unix the port watcher is the authoritative dev-server detection path
+ * (see dev-server-port-watcher.ts). The regex scanner stays live as a
+ * Windows fallback only — `lsof`/`ps` aren't available there.
+ */
+const USE_REGEX_DEV_SERVER_DETECTOR = process.platform === 'win32';
 
 /** Cached on every `store:save`; read on the PTY data hot path. */
 let autoDetectDevServerEnabled = true;
@@ -192,7 +203,7 @@ export function registerIpcHandlers(): void {
         const w = BrowserWindow.getAllWindows()[0];
         if (w && !w.isDestroyed()) {
           w.webContents.send('pty:data', sessionId, data);
-          if (autoDetectDevServerEnabled) {
+          if (autoDetectDevServerEnabled && USE_REGEX_DEV_SERVER_DETECTOR) {
             const detected = feedDevServerDetector(sessionId, data);
             if (detected) {
               w.webContents.send('session:devServerDetected', sessionId, detected);
@@ -204,6 +215,7 @@ export function registerIpcHandlers(): void {
         cleanupSessionStatus(sessionId);
         unregisterCodexSession(sessionId);
         clearDevServerDetectorSession(sessionId);
+        stopDevServerPortWatcher(sessionId);
         stopSummaryWatcher(sessionId);
         releasePort(sessionId);
         if (isSilencedExit(sessionId)) return; // old PTY killed for re-spawn
@@ -215,6 +227,18 @@ export function registerIpcHandlers(): void {
       worktreeContext ?? undefined,
       assignedPort
     );
+
+    if (autoDetectDevServerEnabled) {
+      const ptyPid = getPtyPid(sessionId);
+      if (ptyPid !== null) {
+        startDevServerPortWatcher(sessionId, ptyPid, (url) => {
+          const w = BrowserWindow.getAllWindows()[0];
+          if (w && !w.isDestroyed()) {
+            w.webContents.send('session:devServerDetected', sessionId, url);
+          }
+        });
+      }
+    }
   });
 
   ipcMain.handle('pty:createShell', (_event, sessionId: string, cwd: string) => {
@@ -249,6 +273,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('pty:kill', (_event, sessionId: string) => {
     clearDevServerDetectorSession(sessionId);
+    stopDevServerPortWatcher(sessionId);
     stopSummaryWatcher(sessionId);
     releasePort(sessionId);
     killPty(sessionId);

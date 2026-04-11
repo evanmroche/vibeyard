@@ -253,15 +253,9 @@ describe('getPtyCwd', () => {
       return;
     }
 
-    // pgrep for pid 1000 returns child 2000
-    mockExecFile.mockImplementationOnce((_cmd: string, args: string[], _opts: unknown, callback: (err: Error | null, stdout: string) => void) => {
-      if (args[1] === '1000') callback(null, '2000\n');
-      return undefined as never;
-    });
-
-    // pgrep for pid 2000 returns no children (error)
+    // ps returns process tree: 1000 is root, 2000 is a child of 1000
     mockExecFile.mockImplementationOnce((_cmd: string, _args: string[], _opts: unknown, callback: (err: Error | null, stdout: string) => void) => {
-      callback(new Error('no children'), '');
+      callback(null, '  1000     1\n  2000  1000\n');
       return undefined as never;
     });
 
@@ -281,9 +275,9 @@ describe('getPtyCwd', () => {
     mockSpawn.mockReturnValue(proc);
     spawnPty('s2', '/project', null, false, '', 'claude', undefined, vi.fn(), vi.fn());
 
-    // pgrep returns no children
+    // ps returns only the root pid (no children)
     mockExecFile.mockImplementationOnce((_cmd: string, _args: string[], _opts: unknown, callback: (err: Error | null, stdout: string) => void) => {
-      callback(new Error('no children'), '');
+      callback(null, '  1000     1\n');
       return undefined as never;
     });
 
